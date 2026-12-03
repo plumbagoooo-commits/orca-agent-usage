@@ -1,0 +1,66 @@
+# Agent Usage
+
+一个 Orca 插件，把 Claude Code、Codex、OpenCode 和 DeepSeek Harness 四个代理的额度、用量、花费和工作状态集中显示在状态栏和侧边栏面板里。
+
+## 功能
+
+- **状态栏**：Claude 和 Codex 的 5 小时额度占比，以及今天的按量花费。点击可以打开或收起右侧边栏。额度到 80% 变黄，到 95% 变红，提醒阈值可以在设置里改。
+- **办公大厅**：一个像素风小场景，每个代理是一个角色。
+  - 干活的代理坐到自己的工位敲电脑；等你回复的代理在工位上歪头询问。
+  - 空闲的代理会去喝咖啡、跑步机健身、跳绳、戴耳机听歌或在沙发上打盹。
+  - 窗外天色跟着真实时间变化，挂钟显示当前时间。
+- **订阅额度**：Claude 和 Codex 的 5 小时、每周额度进度条，以及距离重置还有多久。
+- **今日按量花费**：OpenCode（实际计费）和 DeepSeek（按官方人民币价格、区分高峰和空闲时段估算）。
+- **近 14 天**：按代理分色的 token 和花费柱状图。
+- **正在运行**：当前在工作的代理和任务。
+
+## 数据来源
+
+插件只读取本机文件，不修改它们，也不联网。
+
+| 代理 | 读取位置 |
+|---|---|
+| Claude Code | `~/.claude/projects/**/*.jsonl` |
+| Codex | `~/.codex/sessions/**/*.jsonl` |
+| OpenCode | `~/.local/share/opencode/opencode.db` |
+| DeepSeek Harness | `~/.dsh/sessions/**/session.v4.jsonl.zstd` |
+| 额度 | `orca account list --json` |
+
+## 角色形象
+
+角色图集**不包含在本仓库里**。插件从 Codex 桌宠目录 `~/.codex/pets/<id>/` 读取 Codex 格式的宠物包（`pet.json` 和 `spritesheet.webp`），加载时自动转换成像素风。
+
+默认使用的宠物包如下，需要自己从原仓库安装，并遵守各自的授权：
+
+| 代理 | 宠物 id | 来源 |
+|---|---|---|
+| Claude | `chengli-tsundere` | [klu6163-droid/Claude-Codex-pet](https://github.com/klu6163-droid/Claude-Codex-pet) |
+| Codex | `gpt-pet` | [weit0529/gpt-pet](https://github.com/weit0529/gpt-pet) |
+| OpenCode | `cos-claude-fat-fish` | [klu6163-droid/Claude-Codex-pet](https://github.com/klu6163-droid/Claude-Codex-pet) |
+| DeepSeek | `deepseek-whale-girl` | [richray666/deepseek-whale-girl-codex-pet](https://github.com/richray666/deepseek-whale-girl-codex-pet) |
+
+想换角色，就把别的 Codex 宠物包放进 `~/.codex/pets`，然后在 **设置 → 插件 → Agent Usage** 里填它的文件夹名。
+
+## 设置
+
+| 设置项 | 说明 |
+|---|---|
+| `pet_claude` / `pet_codex` / `pet_opencode` / `pet_dsh` | 各代理使用的宠物包 id |
+| `cnyPerUsd` | 人民币兑美元汇率，用来换算 DeepSeek 的花费，默认 7.1 |
+| `quotaWarnPercent` | 状态栏变黄的额度百分比，默认 80 |
+
+## 安装和开发
+
+```sh
+orca plugin install <本仓库目录>   # 安装；需要确认时按提示加 --approve <fingerprint>
+orca plugin test .                 # 运行测试
+orca plugin check .                # 校验
+orca plugin dev watch .            # 开发模式：改代码后自动重载
+```
+
+源码结构：
+
+- `src/worker.ts`：定时收集用量、更新状态栏、响应面板请求、读取角色图集
+- `src/collect.ts`：读取各代理的本地记录和价格计算
+- `src/panel.ts`：面板界面和办公大厅
+- `src/protocol.ts`：面板和 worker 之间的数据类型

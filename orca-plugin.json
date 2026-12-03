@@ -1,0 +1,91 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-usage",
+  "name": "Agent Usage",
+  "version": "0.1.0",
+  "description": "Quota, token use and spend for Claude Code, Codex, OpenCode and DeepSeek Harness in one status bar item and panel.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "agent-usage",
+        "title": "Agent Usage",
+        "icon": "gauge",
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "agent-usage.toggle",
+        "title": "Agent Usage: Show or hide the right sidebar"
+      },
+      {
+        "id": "agent-usage.refresh",
+        "title": "Agent Usage: Refresh now"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "usage",
+        "text": "Usage …",
+        "icon": "gauge",
+        "tooltip": "Agent Usage",
+        "command": "agent-usage.toggle"
+      }
+    ],
+    "settings": [
+      {
+        "key": "pet_claude",
+        "title": "Claude office character: Codex pet id in ~/.codex/pets",
+        "type": "string",
+        "default": "chengli-tsundere"
+      },
+      {
+        "key": "pet_codex",
+        "title": "Codex office character: Codex pet id in ~/.codex/pets",
+        "type": "string",
+        "default": "gpt-pet"
+      },
+      {
+        "key": "pet_opencode",
+        "title": "OpenCode office character: Codex pet id in ~/.codex/pets",
+        "type": "string",
+        "default": "cos-claude-fat-fish"
+      },
+      {
+        "key": "pet_dsh",
+        "title": "DeepSeek office character: Codex pet id in ~/.codex/pets",
+        "type": "string",
+        "default": "deepseek-whale-girl"
+      },
+      {
+        "key": "cnyPerUsd",
+        "title": "CNY per USD, used to convert DeepSeek's yuan prices",
+        "type": "number",
+        "default": 7.1,
+        "minimum": 0.1
+      },
+      {
+        "key": "quotaWarnPercent",
+        "title": "Turn the status bar amber at this quota percentage",
+        "type": "integer",
+        "default": 80,
+        "minimum": 1,
+        "maximum": 100
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "agent:read" },
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" }
+  ]
+}
