@@ -182,10 +182,20 @@ async function collect(orca: OrcaWorkerApi, forceQuota: boolean): Promise<Snapsh
 
   if (forceQuota || Date.now() - quotasAt > QUOTA_EVERY_MS) {
     const q = await readOrcaQuotas()
-    if (Object.keys(q).length) {
-      quotas = q
-      quotasAt = Date.now()
+    // Right after Orca starts its limits are not fetched yet. Keep the last good
+    // values for a failed agent and retry on the next cycle instead of caching the failure.
+    const next: Partial<Record<AgentId, AgentQuota>> = { ...quotas }
+    let allOk = Object.keys(q).length > 0
+    for (const id of Object.keys(q) as AgentId[]) {
+      const r = q[id]!
+      if (!r.error) next[id] = r
+      else {
+        allOk = false
+        if (!quotas[id] || quotas[id]!.error) next[id] = r
+      }
     }
+    quotas = next
+    if (allOk) quotasAt = Date.now()
   }
   // Codex writes its own limits into each session; use them when Orca has none.
   const cl = latestCodexLimits()
