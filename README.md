@@ -2,7 +2,7 @@
 
 一个 Orca 插件，把 Claude Code、Codex、OpenCode 和 DeepSeek Harness 四个代理的额度、用量、花费和工作状态集中显示在状态栏和侧边栏面板里。
 
-<p align="center"><img src="docs/screenshot.png" width="460" alt="Agent Usage 面板：像素风办公大厅，Claude 在工位敲代码，其他代理在喝咖啡、健身和听歌；下方是订阅额度和今日按量花费"></p>
+<p align="center"><img src="docs/screenshot.png" width="460" alt="Agent Usage 面板展示今日用量、四位像素角色、订阅额度、按量费用和近 7 天趋势"></p>
 
 ## 功能
 
