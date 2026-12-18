@@ -53,11 +53,13 @@ orca plugin install plumbagoooo-commits/orca-agent-usage
 | DeepSeek Harness | `~/.dsh/sessions/**/session.v4.jsonl.zstd` |
 | 额度 | `orca account list --json` |
 
-## 角色形象
+## 许可证与角色素材
+
+Agent Usage 的原创插件代码采用 [MIT 许可证](LICENSE)。该许可不涵盖第三方角色设计、宠物图集及截图中的第三方美术素材。
 
 四套默认角色随插件安装，保存在 `pets/<id>/`，无需安装 Codex 或另行下载。
 
-角色素材保留各自的授权条件。GPT 图集附有 [MIT 许可证](pets/gpt-pet/LICENSE)。公开分发前请确认各套素材的再分发授权。
+各套素材适用原作者的授权条件。GPT 宠物包附有[单独的 MIT 许可证](pets/gpt-pet/LICENSE)。使用或再分发其他素材前，请查阅下方来源并向相关权利人确认授权。
 
 | 代理 | 宠物 id | 来源 |
 |---|---|---|
