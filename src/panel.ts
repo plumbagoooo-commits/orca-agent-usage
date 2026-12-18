@@ -665,11 +665,35 @@ function medianCut(samples: number[][], n: number): number[][] {
  */
 async function pixelateSheet(img: HTMLImageElement): Promise<{ url: string; counts: number[] }> {
   const cols = 8
-  const rows = Math.min(9, Math.floor(img.naturalHeight / CELL_H))
+  // Bundled sheets are the lossless output of this renderer. Custom pets use the original grid.
+  const packed = img.naturalWidth === cols * PIX_W && img.naturalHeight === 9 * PIX_H
+  const rows = packed ? 9 : Math.min(9, Math.floor(img.naturalHeight / CELL_H))
   const out = doc.createElement('canvas')
   out.width = cols * PIX_W
   out.height = rows * PIX_H
   const g = out.getContext('2d', { willReadFrequently: true })!
+  if (packed) g.drawImage(img, 0, 0)
+  else renderPixelGrid(img, g, cols, rows)
+  const W = out.width
+  const d = g.getImageData(0, 0, W, out.height).data
+  // Frames per row: the last cell in the row with anything drawn.
+  const counts: number[] = []
+  for (let r = 0; r < rows; r++) {
+    let n = 0
+    for (let c = 0; c < cols; c++) {
+      let filled = false
+      for (let y = r * PIX_H; y < (r + 1) * PIX_H && !filled; y++) {
+        for (let x = c * PIX_W; x < (c + 1) * PIX_W; x++) if (d[(y * W + x) * 4 + 3]) { filled = true; break }
+      }
+      if (filled) n = c + 1
+    }
+    counts.push(Math.max(1, n))
+  }
+  const blob: Blob = await new Promise((res) => out.toBlob((b: Blob) => res(b), 'image/png'))
+  return { url: w.URL.createObjectURL(blob), counts }
+}
+
+function renderPixelGrid(img: HTMLImageElement, g: CanvasRenderingContext2D, cols: number, rows: number): void {
   g.imageSmoothingEnabled = true
   g.imageSmoothingQuality = 'high'
   g.filter = 'saturate(1.35) contrast(1.18)'
@@ -679,7 +703,7 @@ async function pixelateSheet(img: HTMLImageElement): Promise<{ url: string; coun
     }
   }
   g.filter = 'none'
-  const im = g.getImageData(0, 0, out.width, out.height)
+  const im = g.getImageData(0, 0, g.canvas.width, g.canvas.height)
   const d = im.data
   // Hard alpha; un-premultiply nothing (canvas data is straight alpha).
   for (let i = 0; i < d.length; i += 4) d[i + 3] = d[i + 3] >= 120 ? 255 : 0
@@ -687,7 +711,7 @@ async function pixelateSheet(img: HTMLImageElement): Promise<{ url: string; coun
   let sum = 0
   let cnt = 0
   for (let y = 0; y < PIX_H; y++) for (let x = 0; x < PIX_W; x++) {
-    const i = (y * out.width + x) * 4
+    const i = (y * g.canvas.width + x) * 4
     if (d[i + 3]) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; cnt++ }
   }
   const mean = cnt ? sum / cnt : 128
@@ -698,8 +722,8 @@ async function pixelateSheet(img: HTMLImageElement): Promise<{ url: string; coun
   }
   // Palette from the idle and walking rows, then snap every pixel to it.
   const samples: number[][] = []
-  for (let y = 0; y < Math.min(rows, 2) * PIX_H; y++) for (let x = 0; x < out.width; x++) {
-    const i = (y * out.width + x) * 4
+  for (let y = 0; y < Math.min(rows, 2) * PIX_H; y++) for (let x = 0; x < g.canvas.width; x++) {
+    const i = (y * g.canvas.width + x) * 4
     if (d[i + 3]) samples.push([d[i], d[i + 1], d[i + 2]])
   }
   const pal = medianCut(samples, PALETTE_SIZE)
@@ -720,8 +744,8 @@ async function pixelateSheet(img: HTMLImageElement): Promise<{ url: string; coun
   }
   // Outline: an empty pixel touching the character (within the same cell) takes a dark tone of it.
   const src = new Uint8ClampedArray(d)
-  const W = out.width
-  for (let y = 0; y < out.height; y++) for (let x = 0; x < W; x++) {
+  const W = g.canvas.width
+  for (let y = 0; y < g.canvas.height; y++) for (let x = 0; x < W; x++) {
     const i = (y * W + x) * 4
     if (src[i + 3]) continue
     const cx = Math.floor(x / PIX_W)
@@ -729,7 +753,7 @@ async function pixelateSheet(img: HTMLImageElement): Promise<{ url: string; coun
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const xx = x + dx
       const yy = y + dy
-      if (xx < 0 || yy < 0 || xx >= W || yy >= out.height) continue
+      if (xx < 0 || yy < 0 || xx >= W || yy >= g.canvas.height) continue
       if (Math.floor(xx / PIX_W) !== cx || Math.floor(yy / PIX_H) !== cy) continue
       const j = (yy * W + xx) * 4
       if (!src[j + 3]) continue
@@ -738,21 +762,6 @@ async function pixelateSheet(img: HTMLImageElement): Promise<{ url: string; coun
     }
   }
   g.putImageData(im, 0, 0)
-  // Frames per row: the last cell in the row with anything drawn.
-  const counts: number[] = []
-  for (let r = 0; r < rows; r++) {
-    let n = 0
-    for (let c = 0; c < cols; c++) {
-      let filled = false
-      for (let y = r * PIX_H; y < (r + 1) * PIX_H && !filled; y++) {
-        for (let x = c * PIX_W; x < (c + 1) * PIX_W; x++) if (d[(y * W + x) * 4 + 3]) { filled = true; break }
-      }
-      if (filled) n = c + 1
-    }
-    counts.push(Math.max(1, n))
-  }
-  const blob: Blob = await new Promise((res) => out.toBlob((b: Blob) => res(b), 'image/png'))
-  return { url: w.URL.createObjectURL(blob), counts }
 }
 
 let petsRequested = false
