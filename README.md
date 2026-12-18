@@ -54,7 +54,17 @@
 | `cnyPerUsd` | 人民币兑美元汇率，用来换算 DeepSeek 的花费，默认 7.1 |
 | `quotaWarnPercent` | 状态栏变黄的额度百分比，默认 80 |
 
-## 安装和开发
+## 安装
+
+支持 Orca 1.4.248 及以上版本，双击定位终端需要 1.4.259 或以上版本。
+
+```sh
+orca plugin install plumbagoooo-commits/orca-agent-usage
+```
+
+插件以 trusted-worker 方式在本机运行。安装时请核对来源及权限，按 Orca 提示确认。
+
+## 本地开发
 
 ```sh
 orca plugin install <本仓库目录>   # 安装；需要确认时按提示加 --approve <fingerprint>

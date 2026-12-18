@@ -294,6 +294,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('terminal.focus', async ({ terminalId }) => {
     if (!terminalId || !snapshot?.live.some((item) => item.terminalId === terminalId)) return { focused: false }
+    if (!orca.host.has('terminal.focus')) return { focused: false }
     return orca.host.call('terminal.focus', { terminalId })
   })
   orca.panels.handle('pets.get', async () => {
