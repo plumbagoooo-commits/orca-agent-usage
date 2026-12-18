@@ -42,25 +42,25 @@
     "settings": [
       {
         "key": "pet_claude",
-        "title": "Claude office character: Codex pet id in ~/.codex/pets",
+        "title": "Claude office character: built-in ID or custom ID in ~/.codex/pets",
         "type": "string",
         "default": "chengli-tsundere"
       },
       {
         "key": "pet_codex",
-        "title": "Codex office character: Codex pet id in ~/.codex/pets",
+        "title": "Codex office character: built-in ID or custom ID in ~/.codex/pets",
         "type": "string",
         "default": "gpt-pet"
       },
       {
         "key": "pet_opencode",
-        "title": "OpenCode office character: Codex pet id in ~/.codex/pets",
+        "title": "OpenCode office character: built-in ID or custom ID in ~/.codex/pets",
         "type": "string",
-        "default": "cos-claude-fat-fish"
+        "default": "opencode-chibi"
       },
       {
         "key": "pet_dsh",
-        "title": "DeepSeek office character: Codex pet id in ~/.codex/pets",
+        "title": "DeepSeek office character: built-in ID or custom ID in ~/.codex/pets",
         "type": "string",
         "default": "deepseek-whale-girl"
       },

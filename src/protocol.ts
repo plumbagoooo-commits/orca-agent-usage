@@ -44,6 +44,7 @@ export interface AgentUsage {
 }
 
 export interface LiveAgent {
+  terminalId: string | null
   workspace: string
   agent: string | null
   title: string | null
@@ -57,6 +58,9 @@ export interface Snapshot {
   quotas: Partial<Record<AgentId, AgentQuota>>
   agents: AgentUsage[]
   live: LiveAgent[]
+  completed: string[]
+  cnyPerUsd: number
+  warnAt: number
   todayCost: number
   todayCostPartial: boolean
 }
@@ -73,6 +77,7 @@ export interface PetSheet {
 declare module 'orca' {
   interface PluginRequests {
     'usage.get': { input: { force?: boolean }; output: Snapshot }
+    'terminal.focus': { input: { terminalId: string }; output: { focused: boolean } }
     'pets.get': { input: Record<string, never>; output: Record<string, PetSheet> }
     /** One base64 slice of an agent's atlas; requests answer at most 1 MiB, so atlases come in pieces. */
     'pets.chunk': { input: { agent: string; offset: number }; output: { data: string; next: number | null } }

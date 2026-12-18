@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import * as zlib from 'node:zlib'
 import type { AgentId, AgentQuota, QuotaWindow } from './protocol'
 
@@ -303,11 +303,15 @@ export async function collectDsh(since: number): Promise<{ rows: Row[]; note: st
 function orcaBin(): string {
   const env = process.env.ORCA_CLI_COMMAND
   if (env && existsSync(env)) return env
+  const exe = process.platform === 'win32' ? 'orca.exe' : 'orca'
+  // Orca can be installed anywhere, so look next to the running app first.
+  const candidates: string[] = []
+  const res = (process as any).resourcesPath
+  if (typeof res === 'string' && res) candidates.push(join(res, 'bin', exe))
+  candidates.push(join(dirname(process.execPath), 'resources', 'bin', exe))
   const local = process.env.LOCALAPPDATA
-  if (local) {
-    const p = join(local, 'Programs', 'orca', 'resources', 'bin', 'orca.exe')
-    if (existsSync(p)) return p
-  }
+  if (local) candidates.push(join(local, 'Programs', 'orca', 'resources', 'bin', exe))
+  for (const p of candidates) if (existsSync(p)) return p
   return 'orca'
 }
 
