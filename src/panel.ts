@@ -56,8 +56,14 @@ select { font:inherit; font-size:11px; border:1px solid var(--orca-border); padd
 .group { display:flex; align-items:center; gap:4px; }
 .flat { border:0; padding:2px 0; background:none; color:var(--orca-muted-foreground); }
 .flat:hover { color:var(--orca-foreground); }
-.office [data-agent] { cursor:pointer; }
-.office [data-agent]:hover .pet { filter:drop-shadow(0 0 2px white); }
+.office [data-agent] { cursor:grab; touch-action:none; user-select:none; }
+.office.carrying, .office.carrying * { cursor:grabbing; }
+.office [data-held] .pet-shadow { visibility:hidden; }
+.office [data-held] .struggle { display:inline; }
+/* Native SVG focus outlines include the whole atlas, even outside the clipped frame. */
+.office [data-agent]:focus { outline:none; }
+.office [data-agent]:focus-visible .pet-focus { stroke:white; stroke-width:2; }
+.office [data-agent]:hover .pet-shadow { stroke:white; stroke-width:1.5; opacity:.85; }
 .office .badge text { fill:white; font-size:11px; font-weight:bold; }
 .name { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
 .dot { display:inline-block; width:8px; height:8px; border-radius:50%; flex:none; }
@@ -738,6 +744,11 @@ function createOffice(snapshot: Snapshot) {
       <g class="badge" display="none" transform="translate(18 -51)">
         <circle r="8"/><text text-anchor="middle" y="4"></text>
       </g>
+      <path class="struggle" display="none" pointer-events="none" stroke="#fff4b8" stroke-width="2.5" stroke-linecap="round"
+        d="M-22 -41l-5 -3 M-20 -46l-3 -5 M22 -41l5 -3 M20 -46l3 -5"/>
+      <path class="greeting" display="none" pointer-events="none" fill="#ff5378" stroke="#fff" stroke-width="1"
+        d="M-6 -4h4v2h4v-2h4v2h2v5h-2v2h-2v2h-2v2h-4v-2h-2v-2h-2v-2h-2v-5h2Z"/>
+      <rect class="pet-focus" x="${-PET_W / 2}" y="${-PET_H + 4}" width="${PET_W}" height="${PET_H}" rx="8" fill="none" pointer-events="none"/>
       <text class="pet-missing" y="-20" text-anchor="middle" font-size="7" fill="#fff" display="none">未找到形象</text>
     </g>`).join('')}
   </svg>`
@@ -763,10 +774,15 @@ function createOffice(snapshot: Snapshot) {
     group.setAttribute('tabindex', '0')
     group.setAttribute('aria-label', NAMES[id] + ' 今日用量')
     const showDetails = () => {
+      if (!reduced.matches) agents[index].waveStart = elapsed
       selected = id
       focusNote = ''
       doc.getElementById('live').replaceWith(live(current!))
     }
+    group.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !event.isPrimary || drag) return
+      drag = { agent: agents[index], pointer: event.pointerId, x: event.clientX, y: event.clientY, held: false }
+    })
     group.addEventListener('click', showDetails)
     group.addEventListener('pointerenter', () => { group.dataset.hovered = '1' })
     group.addEventListener('pointerleave', () => { delete group.dataset.hovered })
@@ -789,6 +805,8 @@ function createOffice(snapshot: Snapshot) {
       position: { ...(deskMood(mood) ? desk : rest) },
       route: [] as Point[], pause: 1.6 + 0.75 * index, stop: -1, direction: 'down' as Direction,
       facing: (index % 2 ? 'left' : 'right') as 'left' | 'right', walked: 0,
+      landing: null as { floor: number; speed: number } | null,
+      heart: group.querySelector('.greeting')!, waveStart: -1,
       flourish: -1, flourishStart: 0, counts: [] as number[], cell: '',
       badge: group.querySelector('.badge')!, warning: 0, finishedUntil: 0, usage: '',
       tip: group.querySelector('title')!,
@@ -808,6 +826,65 @@ function createOffice(snapshot: Snapshot) {
   let animation = 0
   let previous: number | undefined
   let elapsed = 0
+
+  type Character = typeof agents[number]
+  let drag: { agent: Character; pointer: number; x: number; y: number; held: boolean } | null = null
+  const scene = room.querySelector('svg')!
+
+  doc.addEventListener('pointermove', (event: PointerEvent) => {
+    if (!drag || drag.pointer !== event.pointerId) return
+    if (!(event.buttons & 1)) return release()
+    const matrix = scene.getScreenCTM()
+    if (!matrix) return
+    const a = drag.agent
+    if (!drag.held) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return
+      // Capture on the stable room, not the sprite that moves in the SVG draw order.
+      room.setPointerCapture(event.pointerId)
+      drag.held = true
+      room.classList.add('carrying')
+      a.group.dataset.held = 'true'
+      leaveSpot(a)
+      a.route = []
+      a.landing = null
+      a.waveStart = a.flourish = -1
+      a.heart.setAttribute('display', 'none')
+    }
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+    a.position = { x: Math.max(34, Math.min(366, point.x)), y: Math.max(65, Math.min(239, point.y + 43)) }
+    if (reduced.matches) paint()
+  })
+
+  function release(event?: PointerEvent): void {
+    if (!drag || (event && event.pointerId !== drag.pointer)) return
+    const { agent, held, pointer } = drag
+    drag = null
+    if (!held) return
+    if (room.hasPointerCapture(pointer)) room.releasePointerCapture(pointer)
+    room.classList.remove('carrying')
+    delete agent.group.dataset.held
+    agent.pet.removeAttribute('transform')
+    agent.landing = { floor: Math.max(AISLE + 18, Math.min(254, agent.position.y + 22)), speed: 0 }
+    if (reduced.matches) {
+      land(agent)
+      paint()
+    }
+  }
+
+  function land(agent: Character): void {
+    agent.position.y = agent.landing!.floor
+    agent.landing = null
+    agent.pause = 3
+    if (deskMood(agent.mood)) {
+      if (reduced.matches) agent.position = { ...agent.desk }
+      else agent.route = officeRoute(agent.position, agent.desk)
+    }
+  }
+
+  doc.addEventListener('pointerup', release)
+  doc.addEventListener('pointercancel', release)
+  room.addEventListener('lostpointercapture', release)
+  w.addEventListener('blur', () => release())
 
   function leaveSpot(agent: typeof agents[number]): void {
     if (agent.spot && agent.spot.taken === agent.id) agent.spot.taken = null
@@ -899,7 +976,13 @@ function createOffice(snapshot: Snapshot) {
     let row: number
     let frame: number
     const count = (r: number) => agent.counts[r] ?? 6
-    if (agent.finishedUntil > elapsed && !reduced.matches) {
+    if (agent.group.dataset.held || agent.landing) {
+      row = ROW.jumping
+      frame = Math.floor(elapsed * 12) % count(row)
+    } else if (agent.waveStart >= 0) {
+      row = ROW.waving
+      frame = Math.floor((elapsed - agent.waveStart) * 1000 / FRAME_MS[row]) % count(row)
+    } else if (agent.finishedUntil > elapsed && !reduced.matches) {
       row = ROW.jumping
       frame = Math.floor(elapsed * 1000 / FRAME_MS[row]) % count(row)
     } else if (walking) {
@@ -937,7 +1020,12 @@ function createOffice(snapshot: Snapshot) {
     for (const agent of agents) {
       const { x, y } = agent.position
       const walking = agent.route.length > 0
-      const atDesk = deskMood(agent.mood) && !walking
+      const held = !!agent.group.dataset.held
+      const atDesk = deskMood(agent.mood) && !walking && !held && !agent.landing
+      if (held && !reduced.matches) {
+        const angle = Math.round(14 * Math.sin(elapsed * 18))
+        agent.pet.setAttribute('transform', `rotate(${angle} 0 -43)`)
+      }
       agent.group.setAttribute('transform', `translate(${Math.round(x)} ${Math.round(y)})`)
       if (atDesk !== agent.seated) {
         agent.seated = atDesk
@@ -947,6 +1035,17 @@ function createOffice(snapshot: Snapshot) {
         agent.shadow.setAttribute('display', atDesk ? 'none' : 'inline')
       }
       const napping = !walking && agent.activity === 'nap'
+      if (agent.waveStart >= 0) {
+        const progress = (elapsed - agent.waveStart) / 1.2
+        if (progress >= 1 || reduced.matches) {
+          agent.waveStart = -1
+          agent.heart.setAttribute('display', 'none')
+        } else {
+          agent.heart.setAttribute('display', 'inline')
+          agent.heart.setAttribute('transform', `translate(-19 ${-46 - Math.round(progress * 18)})`)
+          agent.heart.setAttribute('opacity', String(Math.min(1, (1 - progress) * 4)))
+        }
+      }
       const [row, frame] = cellFor(agent)
       if (napping !== agent.onSofa) {
         agent.onSofa = napping
@@ -954,7 +1053,7 @@ function createOffice(snapshot: Snapshot) {
         agent.shadow.setAttribute('display', napping ? 'none' : 'inline')
       }
       if (!atDesk) agent.pet.setAttribute('y', String(-PET_H + 4 + (napping ? SOFA_DROP : 0)))
-      const propKey = agent.route.length ? '' : (agent.activity ?? '')
+      const propKey = agent.waveStart >= 0 || agent.route.length ? '' : (agent.activity ?? '')
       if (propKey !== agent.propKey) {
         agent.prop.innerHTML = activityProp((propKey || null) as Activity | null, COLORS[agent.id])
         agent.propKey = propKey
@@ -987,7 +1086,8 @@ function createOffice(snapshot: Snapshot) {
     }
     // Draw nearer characters (lower on screen) on top.
     const svg = room.querySelector('svg')!
-    const sorted = [...agents].sort((a, b) => b.position.y - a.position.y)
+    const depth = (a: Character) => a.group.dataset.held ? 300 : a.position.y
+    const sorted = [...agents].sort((a, b) => depth(b) - depth(a))
     let next: Element | null = null
     for (const { group } of sorted) {
       if (group.nextElementSibling !== next) svg.insertBefore(group, next)
@@ -1065,7 +1165,14 @@ function createOffice(snapshot: Snapshot) {
     const dt = previous === undefined ? 0 : Math.min((now - previous) / 1000, 0.05)
     previous = now
     elapsed += dt
-    for (const agent of agents) if (!agent.group.dataset.hovered) advance(agent, dt)
+    for (const agent of agents) {
+      if (drag?.agent === agent) continue
+      if (agent.landing) {
+        agent.landing.speed += 1550 * dt
+        agent.position.y += agent.landing.speed * dt
+        if (agent.position.y >= agent.landing.floor) land(agent)
+      } else if (agent.waveStart < 0 && !agent.group.dataset.hovered) advance(agent, dt)
+    }
     paint()
     animation = w.requestAnimationFrame(frame)
   }
@@ -1082,6 +1189,8 @@ function createOffice(snapshot: Snapshot) {
 
   function placeStatically(): void {
     for (const agent of agents) {
+      if (agent.group.dataset.held) continue
+      agent.landing = null
       agent.route = []
       if (deskMood(agent.mood)) {
         leaveSpot(agent)
@@ -1095,9 +1204,15 @@ function createOffice(snapshot: Snapshot) {
     }
   }
 
-  doc.addEventListener('visibilitychange', syncAnimation)
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.hidden) release()
+    syncAnimation()
+  })
   reduced.addEventListener('change', () => {
-    if (reduced.matches) placeStatically()
+    if (reduced.matches) {
+      release()
+      placeStatically()
+    }
     paint()
     syncAnimation()
   })
@@ -1121,7 +1236,7 @@ function createOffice(snapshot: Snapshot) {
         if (mood !== 'idle') agent.finishedUntil = 0
         else if (agent.mood !== 'idle' && !reduced.matches && !room.hidden && s.completed.some((name) => agentKey(name) === agent.id))
           agent.finishedUntil = elapsed + 1.6
-        if (deskMood(mood) !== deskMood(agent.mood)) {
+        if (!agent.group.dataset.held && !agent.landing && deskMood(mood) !== deskMood(agent.mood)) {
           leaveSpot(agent)
           agent.route = officeRoute(agent.position, deskMood(mood) ? agent.desk : agent.rest)
           agent.flourish = -1
@@ -1152,21 +1267,23 @@ function office(s: Snapshot): HTMLElement {
 
 function render(): void {
   const root = doc.getElementById('app')
-  const active = doc.activeElement
-  root.replaceChildren()
+  // Keep the room attached so a usage refresh cannot interrupt pointer capture.
+  for (const child of [...root.children]) if (child !== officeScene?.node) child.remove()
   const header = el('div', { class: 'top' },
     el('h1', {}, '代理用量'),
     el('div', { style: 'display:flex;align-items:center;gap:6px' },
       current ? el('span', { class: 'muted' }, `更新于 ${ago(current.updatedAt)}`) : null,
       el('button', { title: '切换美元和人民币', onclick: () => { cny = !cny; render() } }, cny ? 'CNY' : 'USD'),
       el('button', { onclick: () => load(true) }, '刷新')))
-  root.append(header)
+  root.prepend(header)
   if (!current) {
     root.append(el('div', { class: 'muted', style: 'margin-top:16px' }, '正在读取各代理的记录…'))
     return
   }
-  root.append(summary(current), office(current), live(current), quotas(current), today(current), chart(current))
-  if (active?.isConnected && active !== doc.body) active.focus({ preventScroll: true })
+  header.after(summary(current))
+  const scene = office(current)
+  if (!scene.isConnected) root.append(scene)
+  root.append(live(current), quotas(current), today(current), chart(current))
 }
 
 async function load(force = false): Promise<void> {
