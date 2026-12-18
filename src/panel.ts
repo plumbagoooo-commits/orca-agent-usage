@@ -1,19 +1,24 @@
 // HTML panel: Orca wraps this module in a page and gives it the global `orca` frame API.
-import type { AgentUsage, QuotaWindow, Snapshot } from './protocol'
+import type { AgentId, AgentUsage, QuotaWindow, Snapshot } from './protocol'
 
 const w = globalThis as any
 const orca = w.orca
 const doc = w.document
 
 const COLORS: Record<string, string> = {
-  claude: '#e07a4f',
-  codex: '#2a9d8f',
-  opencode: '#4c7bd9',
-  dsh: '#8e6bd8'
+  claude: '#D97757',
+  codex: '#10A37F',
+  opencode: '#4F7DFF',
+  dsh: '#8B5CF6'
 }
 
 let current: Snapshot | null = null
 let mode: 'tokens' | 'cost' = 'tokens'
+
+let period = '7'
+let cny = false
+const hidden = { tokens: new Set<string>(), cost: new Set<string>() }
+const expanded = new Set<string>()
 
 const css = `
 :root { color-scheme: light dark; }
@@ -27,6 +32,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 18px 0 8px; color: var(--orca-mu
 .muted { color: var(--orca-muted-foreground); font-size: 11px; }
 button { font: inherit; font-size: 11px; color: var(--orca-foreground); background: var(--orca-secondary);
   border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px); padding: 3px 8px; cursor: pointer; }
+.office.compact { max-width:260px; margin:auto; }
 .office.card { padding: 4px; overflow: hidden; }
 .office > svg { display: block; width: 100%; height: auto; background: #ad8160; shape-rendering: crispEdges; }
 .office svg.pet image { image-rendering: pixelated; }
@@ -38,24 +44,46 @@ button { font: inherit; font-size: 11px; color: var(--orca-foreground); backgrou
 button.on { background: var(--orca-primary); color: var(--orca-primary-foreground); border-color: transparent; }
 .card { background: var(--orca-card); color: var(--orca-card-foreground); border: 1px solid var(--orca-border);
   border-radius: var(--orca-radius, 8px); padding: 10px; }
-.quota { margin-bottom: 8px; }
-.qrow { display: grid; grid-template-columns: 54px 1fr 40px; align-items: center; gap: 8px; margin-top: 6px; }
-.bar { height: 8px; border-radius: 4px; background: var(--orca-muted); overflow: hidden; }
-.bar > i { display: block; height: 100%; border-radius: 4px; }
-.pct { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.agent .name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.big { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px; }
-.cost { font-variant-numeric: tabular-nums; }
-.legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
-.legend span { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--orca-muted-foreground); }
-.live { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--orca-border); }
-.live:first-child { border-top: none; }
+.summary { display:grid; grid-template-columns:1.12fr 1fr .8fr; margin-top:12px; padding:12px 0; background:linear-gradient(115deg,color-mix(in srgb,#10a37f 8%,var(--orca-card)),var(--orca-card)); }
+.summary > div { text-align:center; min-width:0; }
+.summary > div + div { border-left:1px solid var(--orca-border); }
+.summary strong { display:block; font-size:clamp(15px,4.6vw,21px); letter-spacing:-.025em; }
+body { font-variant-numeric:tabular-nums; }
+button:hover, select:hover { border-color:var(--orca-muted-foreground); }
+select { font:inherit; font-size:11px; border:1px solid var(--orca-border); padding:3px; border-radius:6px; background:var(--orca-card); color:inherit; cursor:pointer; }
+.section { margin:15px 0 7px; display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap; }
+.section h2 { margin:0; }
+.group { display:flex; align-items:center; gap:4px; }
+.flat { border:0; padding:2px 0; background:none; color:var(--orca-muted-foreground); }
+.flat:hover { color:var(--orca-foreground); }
+.office [data-agent] { cursor:pointer; }
+.office [data-agent]:hover .pet { filter:drop-shadow(0 0 2px white); }
+.office .badge text { fill:white; font-size:11px; font-weight:bold; }
+.name { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%; flex:none; }
+.quota + .quota, .bill + .bill { border-top:1px solid var(--orca-border); padding-top:9px; margin-top:9px; }
+.qrow { display:grid; grid-template-columns:40px 1fr 35px 95px; align-items:center; gap:6px; margin-top:5px; }
+.bar { height:7px; border-radius:6px; background:var(--orca-muted); overflow:hidden; }
+.bar > i { display:block; height:100%; border-radius:6px; }
+.pct, .reset { text-align:right; white-space:nowrap; }
+.pct { font-weight:600; font-size:12px; }
+.detail { margin-top:6px; overflow-wrap:anywhere; }
+.bill summary { cursor:pointer; list-style:none; font-size:12px; }
+.bill summary::after { content:'⌄'; color:var(--orca-muted-foreground); }
+.bill[open] summary::after { content:'⌃'; }
+.bill .name { flex:1; }
+.legend { display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:4px; }
+.legend button { display:flex; align-items:center; gap:4px; font-size:11px; }
+.legend [aria-pressed=false] { opacity:.55; text-decoration:line-through; }
+.live { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 2px; font-size:12px; overflow-wrap:anywhere; }
+.live + .live { border-top:1px solid var(--orca-border); }
+.live button { text-align:left; font-size:12px; color:inherit; }
+.live button:hover { text-decoration:underline; }
+@media(max-width:320px) { body { padding:8px; } .qrow { grid-template-columns:36px 1fr 32px 82px; gap:4px; } .reset { font-size:10px; } }
 .state { font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--orca-muted); white-space: nowrap; }
-.state.working { background: color-mix(in srgb, #2a9d8f 25%, transparent); }
+.state.working { background: color-mix(in srgb, #10A37F 25%, transparent); }
 .state.blocked, .state.waiting { background: color-mix(in srgb, #e0a100 30%, transparent); }
-svg text { fill: var(--orca-muted-foreground); font-size: 10px; }
+svg text { fill: var(--orca-muted-foreground); font-size: 11px; }
 .note { font-size: 11px; color: var(--orca-muted-foreground); margin-top: 4px; }
 .err { color: var(--orca-destructive); }
 `
@@ -83,7 +111,8 @@ function fmtTokens(n: number): string {
 }
 
 function fmtMoney(v: number): string {
-  return v >= 100 ? `$${v.toFixed(0)}` : v >= 1 ? `$${v.toFixed(2)}` : `$${v.toFixed(3)}`
+  const amount = v * (cny ? current!.cnyPerUsd : 1)
+  return (cny ? '¥' : '$') + amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)
 }
 
 function fmtReset(ms: number | null): string {
@@ -92,8 +121,8 @@ function fmtReset(ms: number | null): string {
   if (diff <= 0) return '已重置'
   const h = Math.floor(diff / 3.6e6)
   const m = Math.floor((diff % 3.6e6) / 6e4)
-  if (h >= 24) return `${Math.floor(h / 24)} 天 ${h % 24} 小时后重置`
-  return h > 0 ? `${h} 小时 ${m} 分后重置` : `${m} 分钟后重置`
+  const duration = h >= 24 ? Math.floor(h / 24) + 'd ' + h % 24 + 'h' : h ? h + 'h ' + m + 'm' : Math.max(1, m) + 'm'
+  return duration + ' 后重置'
 }
 
 function ago(ms: number): string {
@@ -103,81 +132,82 @@ function ago(ms: number): string {
   return `${Math.floor(s / 3600)} 小时前`
 }
 
-function barColor(p: number): string {
-  return p >= 95 ? 'var(--orca-destructive)' : p >= 80 ? '#e0a100' : 'var(--orca-primary)'
+function nameOf(a: AgentUsage): any {
+  return el('span', { class: 'name' }, el('i', { class: 'dot', style: 'background:' + COLORS[a.id] }), NAMES[a.id])
 }
 
-function quotaRow(label: string, q: QuotaWindow | null): any {
+function summary(s: Snapshot): any {
+  const metric = (label: string, value: string, title: string) =>
+    el('div', { title }, el('span', { class: 'muted' }, label), el('strong', {}, value))
+  const total = s.agents.reduce((sum, a) => sum + a.today.total, 0)
+  return el('div', { class: 'summary card' },
+    metric('今日 Token', fmtTokens(total), total.toLocaleString() + ' Token（含缓存）'),
+    metric('今日按量费用', fmtMoney(s.todayCost) + (s.todayCostPartial ? '+' : ''), '含 DeepSeek 估算，不含订阅费'),
+    metric('运行中', String(s.live.length), '含等待回复的任务'))
+}
+
+function quotaRow(label: string, q: QuotaWindow | null, color: string, warnAt: number): any {
   if (!q) return null
   const p = Math.max(0, Math.min(100, q.usedPercent))
-  return el(
-    'div',
-    {},
-    el(
-      'div',
-      { class: 'qrow' },
-      el('span', { class: 'muted' }, label),
-      el('div', { class: 'bar' }, el('i', { style: `width:${p}%;background:${barColor(p)}` })),
-      el('span', { class: 'pct' }, `${Math.round(p)}%`)
-    ),
-    q.resetsAt ? el('div', { class: 'muted', style: 'margin-left:62px' }, fmtReset(q.resetsAt)) : null
-  )
+  const fill = p >= 95 ? '#e34c50' : p >= warnAt ? '#e0a100' : color
+  return el('div', { class: 'qrow' },
+    el('span', { class: 'muted' }, label),
+    el('div', { class: 'bar' }, el('i', { style: `width:${p}%;background:${fill}` })),
+    el('span', { class: 'pct' }, Math.round(p) + '%'),
+    el('span', { class: 'muted reset', title: q.resetsAt ? new Date(q.resetsAt).toLocaleString() : '' }, fmtReset(q.resetsAt)))
 }
 
 function quotas(s: Snapshot): any {
-  const cards = (['claude', 'codex'] as const).map((id) => {
-    const q = s.quotas[id]
-    const name = id === 'claude' ? 'Claude' : 'Codex'
-    return el(
-      'div',
-      { class: 'card quota' },
-      el(
-        'div',
-        { class: 'agent' },
-        el('div', { class: 'name' }, el('span', { class: 'dot', style: `background:${COLORS[id]}` }), name,
-          q?.plan ? el('span', { class: 'muted' }, ` · ${q.plan}`) : null)
-      ),
-      q && (q.session || q.weekly)
-        ? [quotaRow('5 小时', q.session), quotaRow('每周', q.weekly)]
-        : el('div', { class: 'note' + (q?.error ? ' err' : '') }, q?.error ? `读取失败：${q.error}` : '暂无额度数据')
-    )
+  const cards = s.agents.filter((a) => a.id === 'claude' || a.id === 'codex').map((a) => {
+    const q = s.quotas[a.id]
+    const row = (label: string, window: QuotaWindow | null) => quotaRow(label, window, COLORS[a.id], s.warnAt)
+    return el('div', { class: 'quota' },
+      el('div', { class: 'top' }, el('div', { class: 'name' }, nameOf(a), el('span', { class: 'muted' }, q?.plan ?? '')),
+        el('span', { class: 'muted' }, '今日 ' + fmtTokens(a.today.total) + ' Token')),
+      q && (q.session || q.weekly) ? [row('5 小时', q.session), row('每周', q.weekly)]
+        : el('div', { class: 'note' + (q?.error ? ' err' : '') }, q?.error ?? '暂无额度数据'))
   })
-  return el('div', {}, el('h2', {}, '订阅额度'), el('div', { class: 'grid' }, cards),
-    el('div', { class: 'note' }, 'OpenCode 用你的 API Key 按量计费，DeepSeek 没有额度窗口，所以只显示用量和花费。'))
+  return el('div', {}, el('h2', {}, '订阅额度'), el('div', { class: 'card' }, cards))
 }
 
-function costText(a: AgentUsage): string {
-  if (a.today.cost === null) return a.today.total > 0 ? '未设单价' : '—'
-  return `${fmtMoney(a.today.cost)} ${a.today.costIsActual ? '实际' : '估算'}`
+function breakdown(a: AgentUsage): any {
+  const t = a.today
+  return el('div', { class: 'muted detail' },
+    `输入 ${fmtTokens(t.input)} · 输出 ${fmtTokens(t.output)} · 缓存 ${fmtTokens(t.cacheRead + t.cacheWrite)}`,
+    a.models.length ? el('div', {}, a.models.map((m) => m.model + ' ' + fmtTokens(m.tokens)).join(' · ')) : null,
+    a.note ? el('div', {}, a.note) : null)
 }
 
 function today(s: Snapshot): any {
-  const cards = s.agents.filter((a) => a.id !== 'claude' && a.id !== 'codex').map((a) =>
-    el(
-      'div',
-      { class: 'card agent' },
-      el('div', { class: 'name' }, el('span', { class: 'dot', style: `background:${COLORS[a.id]}` }), a.label),
-      el('div', { class: 'big' }, fmtTokens(a.today.total)),
-      el('div', { class: 'muted' }, `输入 ${fmtTokens(a.today.input)} · 输出 ${fmtTokens(a.today.output)} · 缓存 ${fmtTokens(a.today.cacheRead + a.today.cacheWrite)}`),
-      el('div', { class: 'cost', style: 'margin-top:4px' }, costText(a)),
-      a.models.length ? el('div', { class: 'muted', style: 'margin-top:2px' }, a.models.slice(0, 2).map((m) => m.model).join('、')) : null,
-      a.note && a.today.total > 0 ? el('div', { class: 'note' }, a.note) : null
-    )
-  )
-  const total = `${fmtMoney(s.todayCost)}${s.todayCostPartial ? ' 起' : ''}`
-  return el('div', {}, el('h2', {}, `今日按量花费 · ${total}`), el('div', { class: 'grid' }, cards))
+  const rows = s.agents.filter((a) => a.id === 'opencode' || a.id === 'dsh').map((a) => {
+    const t = a.today
+    const amount = t.cost === null ? (t.total ? '单价未知' : '—') : (t.costIsActual ? '' : '≈ ') + fmtMoney(t.cost)
+    const item = el('details', { class: 'bill' }, el('summary', { class: 'top' }, nameOf(a),
+      el('span', { class: 'muted' }, fmtTokens(t.total) + ' Token'), el('b', {}, amount)), breakdown(a))
+    item.open = expanded.has(a.id)
+    item.ontoggle = () => item.open ? expanded.add(a.id) : expanded.delete(a.id)
+    return item
+  })
+  return el('div', {}, el('div', { class: 'section' }, el('h2', {}, '今日按量计费'),
+    el('span', { class: 'muted', title: 'OpenCode 为实际计费，DeepSeek 根据分时价格估算。' },
+      `1 USD = ${s.cnyPerUsd} CNY ⓘ`)), el('div', { class: 'card' }, rows))
 }
 
 function chart(s: Snapshot): any {
-  const days = s.agents[0]?.history.map((h) => h.date) ?? []
-  const value = (a: AgentUsage, i: number) => (mode === 'tokens' ? a.history[i].tokens : a.history[i].cost ?? 0)
-  const totals = days.map((_, i) => s.agents.reduce((sum, a) => sum + value(a, i), 0))
-  const max = Math.max(1, ...totals)
-  const W = 320
-  const H = 150
-  const padL = 46
-  const padB = 18
-  const bw = (W - padL) / Math.max(1, days.length)
+  const all = s.agents[0].history
+  const count = period === 'month' ? Number(all.at(-1)!.date.slice(-2)) : Number(period)
+  const days = all.slice(-count)
+  const list = s.agents.filter((a) => mode === 'tokens' || a.id === 'opencode' || a.id === 'dsh')
+  const visible = list.filter((a) => !hidden[mode].has(a.id))
+  const value = (a: AgentUsage, i: number) => {
+    const day = a.history[all.length - days.length + i]
+    return mode === 'tokens' ? day.tokens : day.cost ?? 0
+  }
+  const format = mode === 'tokens' ? fmtTokens : fmtMoney
+  const totals = days.map((_, i) => visible.reduce((sum, a) => sum + value(a, i), 0))
+  const max = Math.max(...totals) || (mode === 'tokens' ? 2 : 1)
+  const W = 324, H = 136, padL = Math.max(55, format(max).length * 7 + 5), padB = 20
+  const bw = (W - padL - 12) / days.length
   const NS = 'http://www.w3.org/2000/svg'
   const svg = doc.createElementNS(NS, 'svg')
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
@@ -194,47 +224,73 @@ function chart(s: Snapshot): any {
     mk('line', { x1: padL, x2: W, y1: y, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.12 })
     mk('text', { x: padL - 4, y: y + 3, 'text-anchor': 'end' }, mode === 'tokens' ? fmtTokens(max * f) : fmtMoney(max * f))
   }
-  days.forEach((d, i) => {
+  days.forEach(({ date }, i) => {
     let y = H - padB
-    for (const a of s.agents) {
-      const v = value(a, i)
-      if (!v) continue
-      const h = (v / max) * (H - padB - 10)
+    const x = padL + (i + .5) * bw
+    const width = Math.min(42, bw * .78)
+    for (const a of visible) {
+      const h = value(a, i) / max * (H - padB - 10)
       y -= h
-      const r = mk('rect', { x: padL + i * bw + 2, y, width: Math.max(2, bw - 4), height: h, fill: COLORS[a.id], rx: 1.5 })
-      const t = doc.createElementNS(NS, 'title')
-      t.textContent = `${d} ${a.label}: ${mode === 'tokens' ? fmtTokens(v) + ' tokens' : fmtMoney(v)}`
-      r.append(t)
+      if (h > 0) mk('rect', { x: x - width / 2, y, width, height: h, fill: COLORS[a.id], rx: 1 })
     }
-    if (i % 2 === (days.length - 1) % 2) mk('text', { x: padL + i * bw + bw / 2, y: H - 4, 'text-anchor': 'middle' }, d.slice(5))
+    const label = [date, '合计 ' + format(totals[i]), ...visible.map((a) => NAMES[a.id] + ' ' + format(value(a, i)))].join('\n')
+    const area = mk('rect', { x: x - bw / 2, y: 0, width: bw, height: H - padB, fill: 'transparent' })
+    const tip = doc.createElementNS(NS, 'title')
+    tip.textContent = label
+    area.append(tip)
+    if ((days.length - 1 - i) % Math.ceil(days.length / 7) === 0)
+      mk('text', { x, y: H - 5, 'text-anchor': 'middle' }, date.slice(5))
   })
-  const toggle = el(
-    'div',
-    { style: 'display:flex;gap:4px' },
-    el('button', { class: mode === 'tokens' ? 'on' : '', onclick: () => { mode = 'tokens'; render() } }, 'Token'),
-    el('button', { class: mode === 'cost' ? 'on' : '', onclick: () => { mode = 'cost'; render() } }, '花费')
-  )
-  const legend = el('div', { class: 'legend' }, s.agents.map((a) => el('span', {}, el('i', { class: 'dot', style: `background:${COLORS[a.id]}` }), a.label)))
-  return el('div', {},
-    el('div', { class: 'top' }, el('h2', {}, '近 14 天'), toggle),
-    el('div', { class: 'card' }, svg, legend),
-    mode === 'cost' ? el('div', { class: 'note' }, '只含按量计费的 OpenCode 和 DeepSeek。') : null)
+  const range = el('select', { 'aria-label': '统计周期', onchange: () => { period = range.value; render() } },
+    ...[['1','今日'], ['7','近 7 天'], ['30','近 30 天'], ['month','本月']].map(([value, label]) => el('option', { value }, label)))
+  range.value = period
+  const toggle = el('div', { class: 'group' }, range,
+    ...(['tokens', 'cost'] as const).map((key) => el('button', {
+      class: mode === key ? 'on' : '', onclick: () => { mode = key; render() }
+    }, key === 'tokens' ? 'Token' : '花费')))
+  const legend = el('div', { class: 'legend' }, list.map((a) => {
+    const off = hidden[mode]
+    return el('button', { class: 'flat', 'aria-pressed': !off.has(a.id), onclick: () => {
+      if (off.has(a.id)) off.delete(a.id)
+      else if (visible.length > 1) off.add(a.id)
+      else off.clear()
+      render()
+    } }, el('i', { class: 'dot', style: 'background:' + COLORS[a.id] }), NAMES[a.id])
+  }))
+  return el('div', {}, el('div', { class: 'section' }, el('h2', {}, '用量趋势'), toggle),
+    el('div', { class: 'card' }, el('div', { class: 'muted' }, '合计 ' +
+      format(totals.reduce((sum, v) => sum + v, 0)) + (mode === 'tokens' ? ' Token' : ' · 含估算，不含订阅费')), svg, legend))
 }
 
 const STATE: Record<string, string> = { working: '工作中', blocked: '等你处理', waiting: '等你处理', done: '完成' }
 
+let selected = ''
+let focusNote = ''
+
+async function focusTerminal(terminalId: string): Promise<void> {
+  try {
+    const result = await orca.plugin.request('terminal.focus', { terminalId })
+    if (result.focused) return
+  } catch {}
+  focusNote = '未能定位终端，请刷新后重试'
+  render()
+}
+
 function live(s: Snapshot): any {
-  const body = s.live.length
-    ? s.live.map((l) =>
-        el('div', { class: 'live' },
-          el('div', {},
-            el('div', {}, el('b', {}, l.agent ?? '代理'), ` · ${l.workspace}`),
-            el('div', { class: 'muted' }, l.task ?? l.title ?? '')),
-          el('div', { style: 'text-align:right' },
-            el('span', { class: `state ${l.state}` }, STATE[l.state] ?? l.state),
-            el('div', { class: 'muted' }, ago(l.since)))))
-    : el('div', { class: 'muted' }, '现在没有代理在运行')
-  return el('div', {}, el('h2', {}, `正在运行 · ${s.live.length}`), el('div', { class: 'card' }, body))
+  const a = s.agents.find((item) => item.id === selected)
+  const details = a ? el('div', { class: 'card detail' },
+    el('div', { class: 'top' }, nameOf(a), fmtTokens(a.today.total) + ' Token',
+      el('button', { class: 'flat', onclick: () => { selected = ''; focusNote = ''; render() } }, '收起')), breakdown(a)) : null
+  const rows = s.live.map((l) => {
+    const key = agentKey(l.agent)
+    const title = (key ? NAMES[key] : l.agent ?? '代理') + ' · ' + l.workspace
+    const target = l.terminalId
+    return el('div', { class: 'live', style: selected && selected === key ? 'font-weight:600' : '' },
+      el('div', {}, target ? el('button', { class: 'flat', title: '定位终端', onclick: () => focusTerminal(target) }, title + ' ↗') : title,
+        l.task || l.title ? el('div', { class: 'muted' }, l.task || l.title) : null),
+      el('span', { class: 'state ' + l.state, title: ago(l.since) }, STATE[l.state] ?? l.state))
+  })
+  return el('div', { id: 'live' }, details, focusNote ? el('div', { class: 'note' }, focusNote) : null, rows)
 }
 
 // ---------------------------------------------------------------- office hall
@@ -679,13 +735,53 @@ function createOffice(snapshot: Snapshot) {
       <g class="prop"></g>
       <g class="sofa-front" display="none" transform="translate(-342 -236)">${sofaFront()}</g>
       <g class="desk-front" display="none" transform="translate(${-SEAT_X} 0)">${deskTable()}${seatedWorkstation(id)}</g>
+      <g class="badge" display="none" transform="translate(18 -51)">
+        <circle r="8"/><text text-anchor="middle" y="4"></text>
+      </g>
       <text class="pet-missing" y="-20" text-anchor="middle" font-size="7" fill="#fff" display="none">未找到形象</text>
     </g>`).join('')}
   </svg>`
-  const node = el('div', {}, title, room)
+  const collapse = el('button', { class: 'flat', 'aria-expanded': true, onclick: () => {
+    room.hidden = !room.hidden
+    compact.hidden = room.hidden
+    collapse.textContent = room.hidden ? '展开 ▾' : '收起 ▴'
+    collapse.setAttribute('aria-expanded', String(!room.hidden))
+    if (!room.hidden) paint()
+    syncAnimation()
+  } }, '收起 ▴')
+  const compact = el('button', { class: 'flat', 'aria-pressed': false, onclick: () => {
+    const small = room.classList.toggle('compact')
+    compact.textContent = small ? '标准' : '紧凑'
+    compact.setAttribute('aria-pressed', String(small))
+  } }, '紧凑')
+  const node = el('div', {}, el('div', { class: 'section' }, title,
+    el('div', { class: 'group' }, compact, collapse)), room)
   const reduced = w.matchMedia('(prefers-reduced-motion: reduce)') as MediaQueryList
   const agents = ROOM.map(({ id, x, rest, stops }, index) => {
     const group = room.querySelector(`[data-agent="${id}"]`) as SVGGElement
+    group.setAttribute('role', 'button')
+    group.setAttribute('tabindex', '0')
+    group.setAttribute('aria-label', NAMES[id] + ' 今日用量')
+    const showDetails = () => {
+      selected = id
+      focusNote = ''
+      doc.getElementById('live').replaceWith(live(current!))
+    }
+    group.addEventListener('click', showDetails)
+    group.addEventListener('pointerenter', () => { group.dataset.hovered = '1' })
+    group.addEventListener('pointerleave', () => { delete group.dataset.hovered })
+    group.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        showDetails()
+      }
+    })
+    group.addEventListener('dblclick', () => {
+      const targets = current!.live.filter((l) => agentKey(l.agent) === id && l.terminalId)
+      if (targets.length === 1) return void focusTerminal(targets[0].terminalId!)
+      focusNote = targets.length ? '请选择下方要定位的终端' : '当前没有可定位的终端'
+      render()
+    })
     const desk = { x: x + SEAT_X, y: DESK_Y }
     const { mood } = moodOf(snapshot, id)
     return {
@@ -694,6 +790,7 @@ function createOffice(snapshot: Snapshot) {
       route: [] as Point[], pause: 1.6 + 0.75 * index, stop: -1, direction: 'down' as Direction,
       facing: (index % 2 ? 'left' : 'right') as 'left' | 'right', walked: 0,
       flourish: -1, flourishStart: 0, counts: [] as number[], cell: '',
+      badge: group.querySelector('.badge')!, warning: 0, finishedUntil: 0, usage: '',
       tip: group.querySelector('title')!,
       pet: group.querySelector('svg.pet') as SVGSVGElement,
       sheet: group.querySelector('image.pet-sheet') as SVGImageElement,
@@ -802,7 +899,10 @@ function createOffice(snapshot: Snapshot) {
     let row: number
     let frame: number
     const count = (r: number) => agent.counts[r] ?? 6
-    if (walking) {
+    if (agent.finishedUntil > elapsed && !reduced.matches) {
+      row = ROW.jumping
+      frame = Math.floor(elapsed * 1000 / FRAME_MS[row]) % count(row)
+    } else if (walking) {
       row = agent.facing === 'left' ? ROW.runLeft : ROW.runRight
       frame = Math.floor(agent.walked / 4) % count(row)
     } else if (agent.mood === 'working' || agent.mood === 'waiting') {
@@ -865,11 +965,18 @@ function createOffice(snapshot: Snapshot) {
         agent.prop.querySelector('.rope-up')?.setAttribute('display', up ? 'inline' : 'none')
         agent.prop.querySelector('.rope-down')?.setAttribute('display', up ? 'none' : 'inline')
       }
+      const finished = agent.finishedUntil > elapsed && !reduced.matches
+      const mark = finished ? '✓' : agent.warning ? '!' : ''
+      if (agent.badge.getAttribute('data-mark') !== mark) {
+        agent.badge.setAttribute('data-mark', mark)
+        agent.badge.querySelector('text')!.textContent = mark
+        agent.badge.setAttribute('display', mark ? 'inline' : 'none')
+      }
+      if (mark) agent.badge.setAttribute('fill', finished ? '#10a37f' : agent.warning >= 95 ? '#e34c50' : '#cb8500')
       const statusKey = statusText(agent)
       if (statusKey !== agent.statusKey) {
-        // Who she is and what she's doing show on hover; no floating labels in the room.
         const pet = agent.tip.getAttribute('data-pet')
-        agent.tip.textContent = [NAMES[agent.id], statusKey, agent.task, pet ? `形象：${pet}` : null].filter(Boolean).join(' · ')
+        agent.tip.textContent = [NAMES[agent.id], statusKey, agent.usage, agent.task, pet ? `形象：${pet}` : null].filter(Boolean).join(' · ')
         agent.statusKey = statusKey
       }
       const cell = `${frame * CELL_W} ${row * CELL_H}`
@@ -880,7 +987,12 @@ function createOffice(snapshot: Snapshot) {
     }
     // Draw nearer characters (lower on screen) on top.
     const svg = room.querySelector('svg')!
-    ;[...agents].sort((a, b) => a.position.y - b.position.y).forEach((a) => svg.append(a.group))
+    const sorted = [...agents].sort((a, b) => b.position.y - a.position.y)
+    let next: Element | null = null
+    for (const { group } of sorted) {
+      if (group.nextElementSibling !== next) svg.insertBefore(group, next)
+      next = group
+    }
   }
 
   function advance(agent: typeof agents[number], dt: number): void {
@@ -953,13 +1065,13 @@ function createOffice(snapshot: Snapshot) {
     const dt = previous === undefined ? 0 : Math.min((now - previous) / 1000, 0.05)
     previous = now
     elapsed += dt
-    agents.forEach((agent) => advance(agent, dt))
+    for (const agent of agents) if (!agent.group.dataset.hovered) advance(agent, dt)
     paint()
     animation = w.requestAnimationFrame(frame)
   }
 
   function syncAnimation(): void {
-    if (doc.hidden || reduced.matches) {
+    if (doc.hidden || room.hidden || reduced.matches) {
       if (animation) w.cancelAnimationFrame(animation)
       animation = 0
       previous = undefined
@@ -997,7 +1109,18 @@ function createOffice(snapshot: Snapshot) {
       let busy = 0
       for (const agent of agents) {
         const { mood, task } = moodOf(s, agent.id)
+        const q = s.quotas[agent.id as AgentId]
+        const high = Math.max(q?.session?.usedPercent ?? 0, q?.weekly?.usedPercent ?? 0)
+        agent.warning = high >= Math.min(s.warnAt, 95) ? high : 0
+        const usage = s.agents.find((a) => a.id === agent.id)!
+        agent.usage = ['今日 ' + fmtTokens(usage.today.total) + ' Token',
+          q?.session && '5 小时 ' + Math.round(q.session.usedPercent) + '%',
+          q?.weekly && '每周 ' + Math.round(q.weekly.usedPercent) + '%'].filter(Boolean).join(' · ')
+        agent.statusKey = ''
         if (mood === 'working') busy++
+        if (mood !== 'idle') agent.finishedUntil = 0
+        else if (agent.mood !== 'idle' && !reduced.matches && !room.hidden && s.completed.some((name) => agentKey(name) === agent.id))
+          agent.finishedUntil = elapsed + 1.6
         if (deskMood(mood) !== deskMood(agent.mood)) {
           leaveSpot(agent)
           agent.route = officeRoute(agent.position, deskMood(mood) ? agent.desk : agent.rest)
@@ -1011,7 +1134,7 @@ function createOffice(snapshot: Snapshot) {
         }
       }
       if (reduced.matches) placeStatically()
-      title.textContent = `办公大厅 · ${busy ? `${busy} 位在干活` : '都在摸鱼'}`
+      title.textContent = busy ? '像素办公室 · ' + busy + ' 位工作中' : '像素办公室'
       updateRoomTime(room)
       paint()
       syncAnimation()
@@ -1029,18 +1152,21 @@ function office(s: Snapshot): HTMLElement {
 
 function render(): void {
   const root = doc.getElementById('app')
+  const active = doc.activeElement
   root.replaceChildren()
   const header = el('div', { class: 'top' },
     el('h1', {}, '代理用量'),
     el('div', { style: 'display:flex;align-items:center;gap:6px' },
       current ? el('span', { class: 'muted' }, `更新于 ${ago(current.updatedAt)}`) : null,
+      el('button', { title: '切换美元和人民币', onclick: () => { cny = !cny; render() } }, cny ? 'CNY' : 'USD'),
       el('button', { onclick: () => load(true) }, '刷新')))
   root.append(header)
   if (!current) {
     root.append(el('div', { class: 'muted', style: 'margin-top:16px' }, '正在读取各代理的记录…'))
     return
   }
-  root.append(office(current), quotas(current), today(current), chart(current), live(current))
+  root.append(summary(current), office(current), live(current), quotas(current), today(current), chart(current))
+  if (active?.isConnected && active !== doc.body) active.focus({ preventScroll: true })
 }
 
 async function load(force = false): Promise<void> {

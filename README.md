@@ -7,13 +7,16 @@
 ## 功能
 
 - **状态栏**：Claude 和 Codex 的 5 小时额度占比，以及今天的按量花费。点击可以打开或收起右侧边栏。额度到 80% 变黄，到 95% 变红，提醒阈值可以在设置里改。
+- **今日概览**：显示含缓存的 Token 总量、按量费用和运行中的任务数。点击 USD / CNY 切换面板币种，按设置中的汇率换算。
 - **办公大厅**：一个像素风小场景，每个代理是一个角色。
   - 干活的代理坐到自己的工位敲电脑；等你回复的代理在工位上歪头询问。
   - 空闲的代理会去喝咖啡、跑步机健身、跳绳、戴耳机听歌或在沙发上打盹。
+  - 可切换紧凑模式或收起办公室。悬停查看用量，单击展开明细，双击定位关联终端。存在多个终端时，点击对应任务跳转。
+  - 达到额度提醒阈值时显示感叹号，任务完成回到空闲时显示对勾和庆祝动画。
   - 窗外天色跟着真实时间变化，挂钟显示当前时间。
 - **订阅额度**：Claude 和 Codex 的 5 小时、每周额度进度条，以及距离重置还有多久。
 - **今日按量花费**：OpenCode（实际计费）和 DeepSeek（按官方人民币价格、区分高峰和空闲时段估算）。
-- **近 14 天**：按代理分色的 token 和花费柱状图。
+- **用量趋势**：可选今日、近 7 天、近 30 天或本月，查看 Token 或按量花费。点击图例筛选代理，悬停柱形查看当日数据。
 - **正在运行**：当前在工作的代理和任务。
 
 ## 数据来源
@@ -30,18 +33,18 @@
 
 ## 角色形象
 
-角色图集**不包含在本仓库里**。插件从 Codex 桌宠目录 `~/.codex/pets/<id>/` 读取 Codex 格式的宠物包（`pet.json` 和 `spritesheet.webp`），加载时自动转换成像素风。
+四套默认角色随插件安装，保存在 `pets/<id>/`，无需安装 Codex 或另行下载。
 
-默认使用的宠物包如下，需要自己从原仓库安装，并遵守各自的授权：
+角色素材保留各自的授权条件。GPT 图集附有 [MIT 许可证](pets/gpt-pet/LICENSE)。公开分发前请确认各套素材的再分发授权。
 
 | 代理 | 宠物 id | 来源 |
 |---|---|---|
 | Claude | `chengli-tsundere` | [klu6163-droid/Claude-Codex-pet](https://github.com/klu6163-droid/Claude-Codex-pet) |
 | Codex | `gpt-pet` | [weit0529/gpt-pet](https://github.com/weit0529/gpt-pet) |
-| OpenCode | `cos-claude-fat-fish` | [klu6163-droid/Claude-Codex-pet](https://github.com/klu6163-droid/Claude-Codex-pet) |
+| OpenCode | `opencode-chibi` | 根据用户提供的像素图制作，[角色参考](https://www.bilibili.com/opus/1233069202138464289) |
 | DeepSeek | `deepseek-whale-girl` | [richray666/deepseek-whale-girl-codex-pet](https://github.com/richray666/deepseek-whale-girl-codex-pet) |
 
-想换角色，就把别的 Codex 宠物包放进 `~/.codex/pets`，然后在 **设置 → 插件 → Agent Usage** 里填它的文件夹名。
+想换角色，就把别的 Codex 宠物包放进 `~/.codex/pets`，然后在 **设置 → 插件 → Agent Usage** 里填它的文件夹名。留空或自定义包读取失败时，恢复该代理的内置角色。
 
 ## 设置
 

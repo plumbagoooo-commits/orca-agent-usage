@@ -1,6 +1,7 @@
 // Collects every agent's usage on a timer, keeps the status bar current and answers the panel.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { promises as fs } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import {
@@ -15,11 +16,11 @@ import {
 } from './collect'
 import type { AgentId, AgentQuota, AgentUsage, LiveAgent, PetSheet, Snapshot } from './protocol'
 
-/** Codex desktop pets used as office characters, read from the Codex pets folder. */
+/** Built-in characters ship with the plugin. */
 const PET_DEFAULTS: Record<AgentId, string> = {
   claude: 'chengli-tsundere',
   codex: 'gpt-pet',
-  opencode: 'cos-claude-fat-fish',
+  opencode: 'opencode-chibi',
   dsh: 'deepseek-whale-girl'
 }
 
@@ -27,13 +28,12 @@ const PET_DEFAULTS: Record<AgentId, string> = {
 const petBytes = new Map<string, Buffer>()
 const CHUNK = 600 * 1024
 
-async function loadPet(orca: OrcaWorkerApi, agent: AgentId): Promise<PetSheet> {
-  let id = PET_DEFAULTS[agent]
-  try {
-    const v = await orca.settings.get(`pet_${agent}`)
-    if (typeof v === 'string' && v.trim()) id = v.trim()
-  } catch {}
-  const root = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'), 'pets')
+const bundledPets = resolve(fileURLToPath(new URL('../pets/', import.meta.url)))
+
+export async function loadPet(agent: AgentId, customId?: string): Promise<PetSheet> {
+  const id = customId?.trim() || PET_DEFAULTS[agent]
+  const bundled = Object.values(PET_DEFAULTS).includes(id)
+  const root = bundled ? bundledPets : resolve(process.env.CODEX_HOME || join(homedir(), '.codex'), 'pets')
   const dir = resolve(root, id)
   try {
     if (!dir.startsWith(root + sep)) throw new Error('bad pet id')
@@ -45,12 +45,13 @@ async function loadPet(orca: OrcaWorkerApi, agent: AgentId): Promise<PetSheet> {
     petBytes.set(agent, data)
     return { id, name: String(meta.displayName ?? id), mime, size: data.length }
   } catch {
+    if (id !== PET_DEFAULTS[agent]) return loadPet(agent)
     petBytes.delete(agent)
     return { id, name: id, mime: '', size: 0 }
   }
 }
 
-const DAYS = 14
+const DAYS = 31
 const USAGE_EVERY_MS = 60_000
 const QUOTA_EVERY_MS = 5 * 60_000
 const LIVE_EVERY_MS = 5_000
@@ -69,9 +70,8 @@ let quotas: Partial<Record<AgentId, AgentQuota>> = {}
 let quotasAt = 0
 let running: Promise<Snapshot> | null = null
 
-function dayList(): string[] {
+export function dayList(now = new Date()): string[] {
   const out: string[] = []
-  const now = new Date()
   for (let i = DAYS - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i, 12)
     out.push(localDay(d.getTime()))
@@ -135,8 +135,9 @@ function summarize(
   }
 }
 
-async function liveAgents(orca: OrcaWorkerApi): Promise<LiveAgent[]> {
+async function liveAgents(orca: OrcaWorkerApi): Promise<Pick<Snapshot, 'live' | 'completed'>> {
   const out: LiveAgent[] = []
+  const completed: string[] = []
   try {
     const list: any = await orca.host.call('workspace.list' as any)
     const workspaces: any[] = list?.workspaces ?? list ?? []
@@ -146,8 +147,12 @@ async function liveAgents(orca: OrcaWorkerApi): Promise<LiveAgent[]> {
       try {
         const res: any = await orca.host.call('agents.list', { workspaceId: id })
         for (const a of res?.agents ?? []) {
-          if (a.state === 'done') continue
+          if (a.state === 'done') {
+            if (a.agent && Date.now() - a.stateStartedAt < 2 * LIVE_EVERY_MS) completed.push(a.agent)
+            continue
+          }
           out.push({
+            terminalId: a.terminalId ?? null,
             workspace: String(w.name ?? w.displayName ?? w.branch ?? id),
             agent: a.agent ?? null,
             title: a.title ?? null,
@@ -159,7 +164,7 @@ async function liveAgents(orca: OrcaWorkerApi): Promise<LiveAgent[]> {
       } catch {}
     }
   } catch {}
-  return out
+  return { live: out, completed }
 }
 
 async function num(orca: OrcaWorkerApi, key: string): Promise<number> {
@@ -172,7 +177,9 @@ async function num(orca: OrcaWorkerApi, key: string): Promise<number> {
 }
 
 async function collect(orca: OrcaWorkerApi, forceQuota: boolean): Promise<Snapshot> {
-  const since = new Date(new Date().setHours(0, 0, 0, 0) - (DAYS - 1) * 86_400_000).getTime()
+  const start = new Date()
+  start.setDate(start.getDate() - DAYS + 1)
+  const since = start.setHours(0, 0, 0, 0)
   const [claude, codex, opencode, dsh] = await Promise.all([
     collectClaude(since),
     collectCodex(since),
@@ -225,8 +232,10 @@ async function collect(orca: OrcaWorkerApi, forceQuota: boolean): Promise<Snapsh
   return {
     updatedAt: Date.now(),
     quotas: qOut,
+    cnyPerUsd,
+    warnAt: (await num(orca, 'quotaWarnPercent')) || 80,
     agents,
-    live: await liveAgents(orca),
+    ...await liveAgents(orca),
     todayCost,
     todayCostPartial: partial
   }
@@ -237,7 +246,7 @@ function money(v: number): string {
 }
 
 async function updateStatusBar(orca: OrcaWorkerApi, s: Snapshot): Promise<void> {
-  const warnAt = (await num(orca, 'quotaWarnPercent')) || 80
+  const warnAt = s.warnAt
   const parts: string[] = []
   let worst = 0
   for (const [id, short] of [['claude', 'Claude'], ['codex', 'Codex']] as const) {
@@ -283,9 +292,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (force || !snapshot) return refresh(orca, !!force)
     return snapshot
   })
+  orca.panels.handle('terminal.focus', async ({ terminalId }) => {
+    if (!terminalId || !snapshot?.live.some((item) => item.terminalId === terminalId)) return { focused: false }
+    return orca.host.call('terminal.focus', { terminalId })
+  })
   orca.panels.handle('pets.get', async () => {
     const out: Record<string, PetSheet> = {}
-    for (const id of Object.keys(PET_DEFAULTS) as AgentId[]) out[id] = await loadPet(orca, id)
+    for (const id of Object.keys(PET_DEFAULTS) as AgentId[]) {
+      const value = await orca.settings.get(`pet_${id}`).catch(() => undefined)
+      out[id] = await loadPet(id, typeof value === 'string' ? value : undefined)
+    }
     return out
   })
   orca.panels.handle('pets.chunk', async ({ agent, offset }) => {
@@ -309,9 +325,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (checking || running || !snapshot) return
     checking = true
     try {
-      const live = await liveAgents(orca)
+      const { live, completed } = await liveAgents(orca)
       if (snapshot && JSON.stringify(live) !== JSON.stringify(snapshot.live)) {
-        snapshot = { ...snapshot, live }
+        snapshot = { ...snapshot, live, completed }
         orca.panels.post('usage.changed', snapshot)
       }
     } finally {
