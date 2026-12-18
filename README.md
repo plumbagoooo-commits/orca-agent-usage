@@ -2,6 +2,27 @@
 
 一个 Orca 插件，把 Claude Code、Codex、OpenCode 和 DeepSeek Harness 四个代理的额度、用量、花费和工作状态集中显示在状态栏和侧边栏面板里。
 
+[![Orca 插件市场](https://img.shields.io/badge/Orca-插件市场-6366F1?style=for-the-badge)](https://orca.dev/plugins/plumbagoooo-commits/orca-agent-usage)
+[![下载最新版本](https://img.shields.io/github/v/release/plumbagoooo-commits/orca-agent-usage?style=for-the-badge&label=下载最新版&color=16835B)](https://github.com/plumbagoooo-commits/orca-agent-usage/releases/latest)
+
+## 快速安装
+
+支持 Orca 1.4.248 及以上版本，双击定位终端需要 1.4.259 或以上版本。
+
+**在 Orca 中安装**　打开 **设置 → 插件 → 添加插件 → 从 Git URL 安装**，粘贴以下仓库地址，点击安装。
+
+```text
+https://github.com/plumbagoooo-commits/orca-agent-usage
+```
+
+**在终端中安装**　复制并运行以下命令。
+
+```sh
+orca plugin install plumbagoooo-commits/orca-agent-usage
+```
+
+插件以 trusted-worker 方式在本机运行。安装时请核对来源及权限，按 Orca 提示确认。
+
 <p align="center"><img src="docs/screenshot.png" width="460" alt="Agent Usage 面板展示今日用量、四位像素角色、订阅额度、按量费用和近 7 天趋势"></p>
 
 ## 功能
@@ -53,16 +74,6 @@
 | `pet_claude` / `pet_codex` / `pet_opencode` / `pet_dsh` | 各代理使用的宠物包 id |
 | `cnyPerUsd` | 人民币兑美元汇率，用来换算 DeepSeek 的花费，默认 7.1 |
 | `quotaWarnPercent` | 状态栏变黄的额度百分比，默认 80 |
-
-## 安装
-
-支持 Orca 1.4.248 及以上版本，双击定位终端需要 1.4.259 或以上版本。
-
-```sh
-orca plugin install plumbagoooo-commits/orca-agent-usage
-```
-
-插件以 trusted-worker 方式在本机运行。安装时请核对来源及权限，按 Orca 提示确认。
 
 ## 本地开发
 
