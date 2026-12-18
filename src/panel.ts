@@ -39,6 +39,19 @@ button { font: inherit; font-size: 11px; color: var(--orca-foreground); backgrou
 @keyframes office-rise { 0% { transform: translateY(2px); opacity: 0 } 25% { opacity: 1 } 100% { transform: translateY(-9px); opacity: 0 } }
 .office .steam, .office .note, .office .zz { animation: office-rise 1.8s steps(6) infinite; }
 .office .note, .office .zz { animation-duration: 2.4s; }
+.office .desk-code, .office .shower { display:none; }
+.office [data-active] .desk-code, .office[data-rain] .shower { display:inline; }
+.office [data-active] .saver { display:none; }
+.office .drop-zone { opacity:0; pointer-events:none; }
+.office .drop-zone text { fill:white; font-size:9px; font-weight:600; }
+.office.carrying .drop-zone[data-free] { opacity:.8; }
+.office.carrying .drop-zone[data-over] { opacity:1; }
+@media (prefers-reduced-motion: no-preference) {
+  .office .cursor { animation: office-blink 1s steps(2) infinite; }
+  .office .shower { animation: office-rain .85s steps(5) infinite; }
+}
+@keyframes office-blink { 50% { opacity:0; } }
+@keyframes office-rain { to { transform:translate(-2px,5px); } }
 .office .late { animation-delay: .9s; }
 @media (prefers-reduced-motion: reduce) { .office .steam, .office .note, .office .zz { animation: none; } }
 button.on { background: var(--orca-primary); color: var(--orca-primary-foreground); border-color: transparent; }
@@ -312,12 +325,12 @@ type Activity = 'coffee' | 'treadmill' | 'rope' | 'music' | 'nap'
 const ACTIVITY_TEXT: Record<Activity, string> = {
   coffee: '喝咖啡', treadmill: '跑步机健身', rope: '跳绳', music: '戴耳机听歌', nap: '沙发打盹'
 }
-const SPOTS: { kind: Activity; x: number; y: number; taken: string | null }[] = [
-  { kind: 'coffee', x: 98, y: 240, taken: null },
-  { kind: 'treadmill', x: 182, y: 240, taken: null },
-  { kind: 'rope', x: 246, y: 238, taken: null },
-  { kind: 'music', x: 287, y: 238, taken: null },
-  { kind: 'nap', x: 342, y: 236, taken: null }
+const SPOTS: { kind: Activity; x: number; y: number; left: number; right: number; taken: string | null }[] = [
+  { kind: 'coffee', x: 98, y: 240, left: 14, right: 116, taken: null },
+  { kind: 'treadmill', x: 182, y: 240, left: 146, right: 216, taken: null },
+  { kind: 'rope', x: 246, y: 238, left: 220, right: 266, taken: null },
+  { kind: 'music', x: 287, y: 238, left: 268, right: 306, taken: null },
+  { kind: 'nap', x: 342, y: 236, left: 308, right: 380, taken: null }
 ]
 const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', dsh: 'DeepSeek' }
 
@@ -390,16 +403,27 @@ function bitmap(rows: readonly string[], palette: Readonly<Record<string, string
 
 /** Each desk's monitor (on the left, turned toward the seat) and keyboard; also redrawn over whoever sits there. */
 function seatedWorkstation(id: string): string {
+  const motif: Record<string, string[]> = {
+    claude: ['....g.g...', '..ggg.ggg.', '...gggg...', '....gg....', '...oooo...', '...rrrr...'],
+    codex: ['....g....', '....w....', '.wwwwwww.', 'gwkkkkkwg', 'gwkgkgkwg', '.wwwwwww.', '...kkk...'],
+    opencode: ['..kkkkk..', '.kkwwwkk.', '.k.....k.', 'kkk...kkk', 'krk...krk', 'kkk...kkk'],
+    dsh: ['kkkkkkkkkkk', 'kbbbbbbwbwk', 'kbwwwwbbbbk', 'kwwkwwwbwwk', 'kbwwwwwwwbk', 'kbbbbbbbbbk', 'kkkkkkkkkkk']
+  }
   return [
     // Stand and base.
     pixel(-20, -8, 3, 5, '#2b2d42'), pixel(-24, -5, 11, 2, '#2b2d42'),
     // Monitor seen from the side-front: frame, screen with code lines, side edge.
-    pixel(-28, -27, 17, 20, INK), pixel(-26, -25, 13, 15, '#3f6f86'),
+    pixel(-28, -27, 17, 20, INK), pixel(-26, -25, 13, 15, '#283951'),
     pixel(-26, -25, 2, 15, COLORS[id]),
-    pixel(-23, -22, 7, 1, '#9fe3e0'), pixel(-23, -19, 9, 1, '#78a6b5'), pixel(-23, -16, 5, 1, '#9fe3e0'),
+    `<g class="saver">${pixel(-21, -20, 5, 5, COLORS[id])}${pixel(-20, -19, 3, 3, '#283951')}</g>`,
+    `<g class="desk-code">${pixel(-24, -25, 11, 15, '#38627a')}${pixel(-23, -22, 7, 1, '#9fe3e0')}${pixel(-23, -19, 9, 1, '#78a6b5')}${pixel(-23, -16, 5, 1, '#9fe3e0')}<rect class="cursor" x="-17" y="-16" width="2" height="2" fill="white"/></g>`,
+    id === 'opencode' ? pixel(-40, -24, 12, 17, INK) + pixel(-38, -22, 9, 13, '#465577') + pixel(-37, -19, 6, 2, '#93d2e1') : '',
+    id === 'claude' ? pixel(-29, -12, 6, 6, '#ffdc73') + pixel(-9, -10, 5, 6, '#fff2db') + pixel(-8, -10, 3, 1, '#693d29') : '',
+    `<g transform="translate(16 -4) scale(1.5)">${bitmap(motif[id], { k: INK, w: '#ebfaff', b: '#419acd', g: '#73d59b', o: '#ffbf7e', r: '#db6144' }, 0, -motif[id].length)}</g>`,
+    pixel(-21, 4, 42, 2, COLORS[id]),
     pixel(-11, -26, 2, 18, '#1b1c2c'),
     // Keyboard on the tabletop in front of her.
-    pixel(-4, -5, 18, 2, '#c9ced9'), pixel(-4, -3, 18, 1, '#8c93a6')
+    pixel(-4, -5, 18, 2, id === 'codex' ? '#81f4cc' : '#c9ced9'), pixel(-4, -3, 18, 1, '#8c93a6')
   ].join('')
 }
 
@@ -486,6 +510,7 @@ function officeWindow(x: number): string {
     // Distant skyline along the bottom of the glass.
     pixel(x, 36, 12, 8, '#6d86a8'), pixel(x + 14, 32, 9, 12, '#6d86a8'), pixel(x + 26, 38, 14, 6, '#6d86a8'),
     pixel(x + 44, 34, 10, 10, '#6d86a8'), pixel(x + 58, 30, 8, 14, '#6d86a8'), pixel(x + 68, 37, 8, 7, '#6d86a8'),
+    `<g class="shower">${Array.from({ length: 18 }, (_, i) => pixel(x + 3 + (i * 17 % 72), 11 + (i * 7 % 25), 1, 3, '#c3dfff')).join('')}</g>`,
     pixel(x + 37, 10, 2, 34, '#7a5440'), pixel(x, 26, 76, 2, '#7a5440'),
     pixel(x - 5, 46, 86, 3, '#d3a882'), pixel(x - 5, 49, 86, 1, '#9c6f52')
   ].join('')
@@ -530,8 +555,10 @@ function officeRoom(): string {
     // Hanging plant on the right wall.
     pixel(380, 4, 1, 10, '#6e4a39'), pixel(374, 14, 13, 7, '#cf7b5c'),
     pixel(372, 18, 4, 10, '#5f9b5a'), pixel(385, 18, 4, 13, '#76b36c'), pixel(378, 20, 4, 8, '#5f9b5a'),
+    '<rect class="ambient" width="400" height="268" fill="#182052" opacity="0"/>',
     // Desks, each with its own shadow on the floor.
     ...ROOM.map(({ id, x }) => `<g transform="translate(${x} 112)">
+      <ellipse class="lamp" cy="-10" rx="46" ry="37" fill="url(#desk-light)"/>
       ${pixel(-30, 11, 60, 5, '#7d5840')}
       ${deskTable()}${seatedWorkstation(id)}
     </g>`),
@@ -571,9 +598,14 @@ function updateRoomTime(room: HTMLElement): void {
   const m = now.getMinutes()
   const night = h >= 19 || h < 5
   const dusk = !night && (h >= 17 || h < 7)
-  room.querySelectorAll('.sky').forEach((el: any) => el.setAttribute('fill', night ? '#24345e' : dusk ? '#f2a873' : '#8fcaf0'))
-  room.querySelectorAll('.sky-day').forEach((el: any) => el.setAttribute('display', night ? 'none' : 'inline'))
-  room.querySelectorAll('.sky-night').forEach((el: any) => el.setAttribute('display', night ? 'inline' : 'none'))
+  // Decorative showers, no location or weather requests.
+  const rain = (now.getDate() + Math.floor(h / 3)) % 4 === 0
+  room.toggleAttribute('data-rain', rain)
+  room.querySelector('.ambient')?.setAttribute('opacity', night ? '.38' : dusk ? '.16' : rain ? '.12' : '0')
+  room.querySelectorAll('.lamp').forEach((el) => el.setAttribute('opacity', night ? '.72' : dusk ? '.4' : '0'))
+  room.querySelectorAll('.sky').forEach((el: any) => el.setAttribute('fill', night ? '#24345e' : rain ? '#799ab4' : dusk ? '#f2a873' : '#8fcaf0'))
+  room.querySelectorAll('.sky-day').forEach((el: any) => el.setAttribute('display', night || rain ? 'none' : 'inline'))
+  room.querySelectorAll('.sky-night').forEach((el: any) => el.setAttribute('display', night && !rain ? 'inline' : 'none'))
   room.querySelector('.clock-h')?.setAttribute('transform', `rotate(${(h % 12) * 30 + m * 0.5} 97.5 24.5)`)
   room.querySelector('.clock-m')?.setAttribute('transform', `rotate(${m * 6} 97.5 24.5)`)
 }
@@ -586,8 +618,13 @@ function officeRoute(from: Point, to: Point): Point[] {
   const route: Point[] = []
   // Leave a desk or the window via its own aisle before crossing the room.
   // Desks sit above the aisle: walk round the side of the table, never through it.
-  if (from.y < AISLE) route.push({ x: from.x + DESK_SIDE, y: from.y }, { x: from.x + DESK_SIDE, y: AISLE })
-  if (to.y < AISLE) route.push({ x: to.x + DESK_SIDE, y: AISLE }, { x: to.x + DESK_SIDE, y: to.y })
+  if (from.y < AISLE) route.push({ x: Math.min(380, from.x + DESK_SIDE), y: from.y }, { x: Math.min(380, from.x + DESK_SIDE), y: AISLE })
+  if (to.y < AISLE) route.push({ x: Math.min(380, to.x + DESK_SIDE), y: AISLE }, { x: Math.min(380, to.x + DESK_SIDE), y: to.y })
+  // Cross the room above the activity mats; opposite directions use different lanes.
+  if (from.y >= AISLE && to.y >= AISLE && Math.abs(to.x - from.x) > 75 && Math.max(from.y, to.y) > 200) {
+    const y = to.x > from.x ? 158 : 190
+    route.push({ x: from.x, y }, { x: to.x, y })
+  }
   route.push(to)
   return route
 }
@@ -730,8 +767,13 @@ function createOffice(snapshot: Snapshot) {
       ${pixel(0, 10, 120, 9, '#a97c5b')}
       ${pixel(14, 0, 1, 9, '#9a7152')}${pixel(74, 10, 1, 9, '#9a7152')}${pixel(44, 20, 1, 9, '#9a7152')}${pixel(104, 20, 1, 9, '#9a7152')}
       ${pixel(30, 4, 9, 1, '#a57858')}${pixel(88, 14, 12, 1, '#a1755a')}${pixel(60, 24, 10, 1, '#a57858')}
-    </pattern></defs>
+    </pattern>
+    <radialGradient id="desk-light"><stop stop-color="#ffdb8d"/><stop offset="1" stop-color="#ffdb8d" stop-opacity="0"/></radialGradient></defs>
     ${officeRoom()}
+    ${SPOTS.map(({ kind, left, right }) => `<g class="drop-zone" data-zone="${kind}">
+      <rect x="${left}" y="205" width="${right - left}" height="57" rx="5" stroke="#fff6cb" stroke-width="2" fill="#222339" fill-opacity=".66"/>
+      <text x="${(left + right) / 2}" y="257" text-anchor="middle">${ACTIVITY_TEXT[kind]}</text>
+    </g>`).join('')}
     ${ROOM.map(({ id }) => `<g data-agent="${id}">
       <title></title>
       <ellipse class="pet-shadow" cx="0" cy="-1" rx="15" ry="3.5" fill="#3b2618" opacity=".3"/>
@@ -743,6 +785,10 @@ function createOffice(snapshot: Snapshot) {
       <g class="desk-front" display="none" transform="translate(${-SEAT_X} 0)">${deskTable()}${seatedWorkstation(id)}</g>
       <g class="badge" display="none" transform="translate(18 -51)">
         <circle r="8"/><text text-anchor="middle" y="4"></text>
+      </g>
+      <g class="chat" display="none" pointer-events="none">
+        ${pixel(-10, -72, 20, 11, '#fff7dc')}${pixel(-5, -62, 4, 4, '#fff7dc')}
+        ${[-6, -1, 4].map(x => pixel(x, -68, 2, 2, INK)).join('')}
       </g>
       <path class="struggle" display="none" pointer-events="none" stroke="#fff4b8" stroke-width="2.5" stroke-linecap="round"
         d="M-22 -41l-5 -3 M-20 -46l-3 -5 M22 -41l5 -3 M20 -46l3 -5"/>
@@ -774,7 +820,11 @@ function createOffice(snapshot: Snapshot) {
     group.setAttribute('tabindex', '0')
     group.setAttribute('aria-label', NAMES[id] + ' 今日用量')
     const showDetails = () => {
-      if (!reduced.matches) agents[index].waveStart = elapsed
+      const agent = agents[index]
+      if (!reduced.matches) {
+        agent.cheer = agent.waveStart >= 0
+        agent.waveStart = elapsed
+      }
       selected = id
       focusNote = ''
       doc.getElementById('live').replaceWith(live(current!))
@@ -806,7 +856,8 @@ function createOffice(snapshot: Snapshot) {
       route: [] as Point[], pause: 1.6 + 0.75 * index, stop: -1, direction: 'down' as Direction,
       facing: (index % 2 ? 'left' : 'right') as 'left' | 'right', walked: 0,
       landing: null as { floor: number; speed: number } | null,
-      heart: group.querySelector('.greeting')!, waveStart: -1,
+      chat: group.querySelector('.chat')!, chattingUntil: 0,
+      heart: group.querySelector('.greeting')!, waveStart: -1, cheer: false,
       flourish: -1, flourishStart: 0, counts: [] as number[], cell: '',
       badge: group.querySelector('.badge')!, warning: 0, finishedUntil: 0, usage: '',
       tip: group.querySelector('title')!,
@@ -831,6 +882,29 @@ function createOffice(snapshot: Snapshot) {
   let drag: { agent: Character; pointer: number; x: number; y: number; held: boolean } | null = null
   const scene = room.querySelector('svg')!
 
+  const zones = SPOTS.map(spot => ({ spot, node: scene.querySelector(`[data-zone="${spot.kind}"]`)! }))
+  function dropAt(point: Point) {
+    return zones.find(({ spot }) => point.y >= 205 && point.y <= 262 && point.x >= spot.left && point.x <= spot.right)
+  }
+
+  scene.addEventListener('click', (event) => {
+    if ((event.target as Element).closest('[data-agent]')) return
+    const agent = agents.find(a => a.id === selected)
+    const matrix = scene.getScreenCTM()
+    if (!agent || !matrix || agent.landing || drag || deskMood(agent.mood)) return
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+    if (point.y < AISLE || point.y > 204) return
+    const target = freeFloor(agent, { x: Math.max(30, Math.min(370, point.x)), y: point.y })
+    leaveSpot(agent)
+    agent.route = officeRoute(agent.position, target)
+    agent.pause = 5
+    if (reduced.matches) {
+      agent.position = target
+      agent.route = []
+      paint()
+    }
+  })
+
   doc.addEventListener('pointermove', (event: PointerEvent) => {
     if (!drag || drag.pointer !== event.pointerId) return
     if (!(event.buttons & 1)) return release()
@@ -851,7 +925,13 @@ function createOffice(snapshot: Snapshot) {
       a.heart.setAttribute('display', 'none')
     }
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
-    a.position = { x: Math.max(34, Math.min(366, point.x)), y: Math.max(65, Math.min(239, point.y + 43)) }
+    const over = dropAt(point)
+    for (const zone of zones) {
+      const free = !deskMood(a.mood) && !zone.spot.taken
+      zone.node.toggleAttribute('data-free', free)
+      zone.node.toggleAttribute('data-over', free && zone === over)
+    }
+    a.position = { x: Math.max(34, Math.min(366, point.x)), y: Math.max(65, Math.min(199, point.y + 43)) }
     if (reduced.matches) paint()
   })
 
@@ -864,7 +944,23 @@ function createOffice(snapshot: Snapshot) {
     room.classList.remove('carrying')
     delete agent.group.dataset.held
     agent.pet.removeAttribute('transform')
-    agent.landing = { floor: Math.max(AISLE + 18, Math.min(254, agent.position.y + 22)), speed: 0 }
+    const matrix = scene.getScreenCTM()
+    const spot = event?.type === 'pointerup' && matrix && !deskMood(agent.mood)
+      ? dropAt(new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()))?.spot : null
+    for (const { node } of zones) {
+      node.removeAttribute('data-free')
+      node.removeAttribute('data-over')
+    }
+    if (spot && !spot.taken) {
+      spot.taken = agent.id
+      agent.spot = spot
+      agent.position.x = spot.x
+      agent.landing = { floor: spot.y, speed: 0 }
+    } else {
+      const target = freeFloor(agent, { x: agent.position.x, y: Math.max(AISLE + 18, Math.min(199, agent.position.y + 22)) })
+      agent.position.x = target.x
+      agent.landing = { floor: target.y, speed: 0 }
+    }
     if (reduced.matches) {
       land(agent)
       paint()
@@ -876,9 +972,14 @@ function createOffice(snapshot: Snapshot) {
     agent.landing = null
     agent.pause = 3
     if (deskMood(agent.mood)) {
+      leaveSpot(agent)
       if (reduced.matches) agent.position = { ...agent.desk }
       else agent.route = officeRoute(agent.position, agent.desk)
-    }
+    } else if (agent.spot) {
+      agent.activity = agent.spot.kind
+      agent.lastSpot = true
+      agent.pause = 12
+    } else greetNearby(agent)
   }
 
   doc.addEventListener('pointerup', release)
@@ -888,15 +989,16 @@ function createOffice(snapshot: Snapshot) {
 
   function leaveSpot(agent: typeof agents[number]): void {
     if (agent.spot && agent.spot.taken === agent.id) agent.spot.taken = null
+    agent.chattingUntil = 0
     agent.spot = null
     agent.activity = null
     agent.pending = false
   }
 
   function takeSpot(agent: typeof agents[number]): typeof SPOTS[number] | null {
-    const free = SPOTS.filter((sp) => !sp.taken)
+    const free = zones.filter(({ spot, node }) => !spot.taken && !node.hasAttribute('data-over'))
     if (!free.length) return null
-    const sp = free[Math.floor(Math.random() * free.length)]
+    const sp = free[Math.floor(Math.random() * free.length)].spot
     sp.taken = agent.id
     agent.spot = sp
     return sp
@@ -914,6 +1016,7 @@ function createOffice(snapshot: Snapshot) {
 
   function statusText(agent: typeof agents[number]): string {
     if (deskMood(agent.mood)) return MOOD_TEXT[agent.mood]
+    if (agent.chattingUntil > elapsed) return '聊天中'
     if (agent.activity) return ACTIVITY_TEXT[agent.activity]
     return agent.route.length ? '溜达中' : MOOD_TEXT.idle
   }
@@ -980,8 +1083,11 @@ function createOffice(snapshot: Snapshot) {
       row = ROW.jumping
       frame = Math.floor(elapsed * 12) % count(row)
     } else if (agent.waveStart >= 0) {
-      row = ROW.waving
+      row = agent.cheer ? ROW.jumping : ROW.waving
       frame = Math.floor((elapsed - agent.waveStart) * 1000 / FRAME_MS[row]) % count(row)
+    } else if (agent.chattingUntil > elapsed) {
+      row = ROW.waving
+      frame = Math.floor(elapsed * 6) % count(row)
     } else if (agent.finishedUntil > elapsed && !reduced.matches) {
       row = ROW.jumping
       frame = Math.floor(elapsed * 1000 / FRAME_MS[row]) % count(row)
@@ -1029,6 +1135,7 @@ function createOffice(snapshot: Snapshot) {
       agent.group.setAttribute('transform', `translate(${Math.round(x)} ${Math.round(y)})`)
       if (atDesk !== agent.seated) {
         agent.seated = atDesk
+        agent.front.toggleAttribute('data-active', atDesk)
         agent.front.setAttribute('display', atDesk ? 'inline' : 'none')
         // Sink her a little so the tabletop hides her legs; the floor shadow would sit on the table.
         agent.pet.setAttribute('y', String(-PET_H + 4 + (atDesk ? SEAT_DROP : 0)))
@@ -1046,6 +1153,9 @@ function createOffice(snapshot: Snapshot) {
           agent.heart.setAttribute('opacity', String(Math.min(1, (1 - progress) * 4)))
         }
       }
+      const chatting = agent.chattingUntil > elapsed && agent.waveStart < 0
+      if (agent.chat.getAttribute('display') !== (chatting ? 'inline' : 'none'))
+        agent.chat.setAttribute('display', chatting ? 'inline' : 'none')
       const [row, frame] = cellFor(agent)
       if (napping !== agent.onSofa) {
         agent.onSofa = napping
@@ -1065,13 +1175,13 @@ function createOffice(snapshot: Snapshot) {
         agent.prop.querySelector('.rope-down')?.setAttribute('display', up ? 'none' : 'inline')
       }
       const finished = agent.finishedUntil > elapsed && !reduced.matches
-      const mark = finished ? '✓' : agent.warning ? '!' : ''
+      const mark = finished ? '✓' : agent.warning ? '!' : agent.mood === 'waiting' ? '?' : ''
       if (agent.badge.getAttribute('data-mark') !== mark) {
         agent.badge.setAttribute('data-mark', mark)
         agent.badge.querySelector('text')!.textContent = mark
         agent.badge.setAttribute('display', mark ? 'inline' : 'none')
       }
-      if (mark) agent.badge.setAttribute('fill', finished ? '#10a37f' : agent.warning >= 95 ? '#e34c50' : '#cb8500')
+      if (mark) agent.badge.setAttribute('fill', finished ? '#10a37f' : mark === '?' ? '#426dc6' : agent.warning >= 95 ? '#e34c50' : '#cb8500')
       const statusKey = statusText(agent)
       if (statusKey !== agent.statusKey) {
         const pet = agent.tip.getAttribute('data-pet')
@@ -1095,6 +1205,31 @@ function createOffice(snapshot: Snapshot) {
     }
   }
 
+  // Reserve destinations as well as occupied spots, so simultaneous walks don't end on top of each other.
+  function freeFloor(agent: Character, target: Point): Point {
+    const occupied = agents.filter(a => a !== agent && !a.group.dataset.held).map(a =>
+      a.spot ?? a.route[a.route.length - 1] ?? { x: a.position.x, y: a.landing?.floor ?? a.position.y })
+    for (let step = 0; step <= 14; step++) {
+      const x = target.x + Math.ceil(step / 2) * (step % 2 ? 46 : -46)
+      if (x >= 30 && x <= 370 && occupied.every(p => Math.abs(p.x - x) >= 42 || Math.abs(p.y - target.y) >= 45))
+        return { x, y: target.y }
+    }
+    return agent.rest
+  }
+
+  function greetNearby(agent: Character): void {
+    if (reduced.matches) return
+    const friend = agents.find(a => a !== agent && !a.spot && !a.landing && !a.route.length && !deskMood(a.mood)
+      && !a.group.dataset.held && a.chattingUntil <= elapsed && Math.abs(a.position.y - agent.position.y) < 25
+      && Math.abs(a.position.x - agent.position.x) <= 68)
+    if (!friend) return
+    for (const a of [agent, friend]) {
+      a.chattingUntil = elapsed + 2.5
+      a.pause = Math.max(a.pause, 3)
+      a.flourish = -1
+    }
+  }
+
   function advance(agent: typeof agents[number], dt: number): void {
     if (!agent.route.length && !deskMood(agent.mood)) {
       agent.pause -= dt
@@ -1114,9 +1249,28 @@ function createOffice(snapshot: Snapshot) {
             y: Math.max(170, agent.rest.y - Math.round(Math.random() * 14))
           }][agent.stop]
         }
+        if (!sp) {
+          const friend = agents.find(a => a !== agent && !a.spot && !a.route.length && !a.landing
+            && !deskMood(a.mood) && !a.group.dataset.held && a.chattingUntil <= elapsed)
+          if (friend && Math.random() < .4) {
+            const { x, y } = friend.position
+            target = { x: x + (x > 200 ? -52 : 52), y }
+            friend.pause = Math.max(friend.pause, Math.hypot(target.x - agent.position.x, y - agent.position.y) / 32 + 1)
+          }
+          target = freeFloor(agent, target)
+        }
         agent.route = officeRoute(agent.position, target)
-        // Reach the sofa from its open left end, not over the backrest.
-        if (sp?.kind === 'nap') agent.route.splice(agent.route.length - 1, 0, { x: 296, y: 246 })
+        // Sidestep a stationary character blocking a horizontal walk.
+        const from = agent.position
+        if (agent.route.length === 1 && Math.abs(target.x - from.x) > 60) {
+          const blocker = agents.find(a => a !== agent && !a.route.length && !a.group.dataset.held &&
+            (a.position.x - from.x) * (a.position.x - target.x) < 0 &&
+            Math.abs(a.position.y - (from.y + (target.y - from.y) * (a.position.x - from.x) / (target.x - from.x))) < 38)
+          if (blocker) {
+            const y = blocker.position.y > 175 ? AISLE : 201
+            agent.route.unshift({ x: from.x, y }, { x: target.x, y })
+          }
+        }
         agent.pause = 3 + Math.random() * 3
       }
     }
@@ -1153,7 +1307,8 @@ function createOffice(snapshot: Snapshot) {
       } else {
         // Arriving somewhere while wandering: now and then wave, hop or cheer.
         agent.lastSpot = false
-        if (Math.random() < 0.6) {
+        greetNearby(agent)
+        if (agent.chattingUntil <= elapsed && Math.random() < 0.6) {
           agent.flourish = FLOURISH[Math.floor(Math.random() * FLOURISH.length)]
           agent.flourishStart = elapsed
         }
@@ -1171,7 +1326,7 @@ function createOffice(snapshot: Snapshot) {
         agent.landing.speed += 1550 * dt
         agent.position.y += agent.landing.speed * dt
         if (agent.position.y >= agent.landing.floor) land(agent)
-      } else if (agent.waveStart < 0 && !agent.group.dataset.hovered) advance(agent, dt)
+      } else if (agent.waveStart < 0 && (!agent.group.dataset.hovered || agent.route.length)) advance(agent, dt)
     }
     paint()
     animation = w.requestAnimationFrame(frame)
@@ -1190,6 +1345,7 @@ function createOffice(snapshot: Snapshot) {
   function placeStatically(): void {
     for (const agent of agents) {
       if (agent.group.dataset.held) continue
+      agent.chattingUntil = 0
       agent.landing = null
       agent.route = []
       if (deskMood(agent.mood)) {
@@ -1248,7 +1404,7 @@ function createOffice(snapshot: Snapshot) {
           agent.statusKey = ''
         }
       }
-      if (reduced.matches) placeStatically()
+      if (reduced.matches && agents.some(a => a.route.length)) placeStatically()
       title.textContent = busy ? '像素办公室 · ' + busy + ' 位工作中' : '像素办公室'
       updateRoomTime(room)
       paint()
