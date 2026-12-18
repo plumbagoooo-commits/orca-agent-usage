@@ -80,8 +80,21 @@ select { font:inherit; font-size:11px; border:1px solid var(--orca-border); padd
 .office .badge text { fill:white; font-size:11px; font-weight:bold; }
 .name { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
 .dot { display:inline-block; width:8px; height:8px; border-radius:50%; flex:none; }
-.quota + .quota, .bill + .bill { border-top:1px solid var(--orca-border); padding-top:9px; margin-top:9px; }
+.quotas { display:grid; gap:8px; }
+.quota { min-width:0; overflow-wrap:anywhere; }
+.quota .top { flex-wrap:wrap; gap:2px 6px; }
+.quota .name { flex-wrap:wrap; }
+.bill + .bill { border-top:1px solid var(--orca-border); padding-top:9px; margin-top:9px; }
 .qrow { display:grid; grid-template-columns:40px 1fr 35px 95px; align-items:center; gap:6px; margin-top:5px; }
+@media (min-width:420px) {
+  .quotas { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .quota .top { align-items:baseline; }
+  .quota .qrow { grid-template-columns:auto auto 1fr; gap:4px 8px; margin-top:9px; }
+  .quota .bar { grid-area:2 / 1 / 3 / -1; }
+}
+@media (min-width:420px) and (max-width:459px) {
+  .quota .top { flex-direction:column; }
+}
 .bar { height:7px; border-radius:6px; background:var(--orca-muted); overflow:hidden; }
 .bar > i { display:block; height:100%; border-radius:6px; }
 .pct, .reset { text-align:right; white-space:nowrap; }
@@ -180,13 +193,13 @@ function quotas(s: Snapshot): any {
   const cards = s.agents.filter((a) => a.id === 'claude' || a.id === 'codex').map((a) => {
     const q = s.quotas[a.id]
     const row = (label: string, window: QuotaWindow | null) => quotaRow(label, window, COLORS[a.id], s.warnAt)
-    return el('div', { class: 'quota' },
+    return el('div', { class: 'quota card' },
       el('div', { class: 'top' }, el('div', { class: 'name' }, nameOf(a), el('span', { class: 'muted' }, q?.plan ?? '')),
         el('span', { class: 'muted' }, '今日 ' + fmtTokens(a.today.total) + ' Token')),
       q && (q.session || q.weekly) ? [row('5 小时', q.session), row('每周', q.weekly)]
         : el('div', { class: 'note' + (q?.error ? ' err' : '') }, q?.error ?? '暂无额度数据'))
   })
-  return el('div', {}, el('h2', {}, '订阅额度'), el('div', { class: 'card' }, cards))
+  return el('div', {}, el('h2', {}, '订阅额度'), el('div', { class: 'quotas' }, cards))
 }
 
 function breakdown(a: AgentUsage): any {
