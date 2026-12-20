@@ -2,7 +2,18 @@
   "manifestVersion": 2,
   "id": "agent-usage",
   "name": "Agent Usage",
-  "version": "0.1.6",
+  "version": "0.1.7",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.webp",
+    "alt": "Agent Usage 的像素办公室与 Claude、Codex、OpenCode、DeepSeek 四个角色"
+  },
+  "screenshots": [
+    { "path": "images/overview.webp", "alt": "侧栏总览，显示今日用量、运行任务和订阅额度" },
+    { "path": "images/play.webp", "alt": "拖动空闲角色时，办公室里可互动的家具区域亮起" },
+    { "path": "images/usage.webp", "alt": "双栏订阅额度、按量费用和近七天 Token 趋势示例" },
+    { "path": "images/night.webp", "alt": "深色侧栏和夜间办公室的暖色工位灯光" }
+  ],
   "license": "MIT",
   "description": "Quota, token use and spend for Claude Code, Codex, OpenCode and DeepSeek Harness in one status bar item and panel.",
   "engines": {
