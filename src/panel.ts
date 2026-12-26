@@ -193,10 +193,13 @@ function quotas(s: Snapshot): any {
   const cards = s.agents.filter((a) => a.id === 'claude' || a.id === 'codex').map((a) => {
     const q = s.quotas[a.id]
     const row = (label: string, window: QuotaWindow | null) => quotaRow(label, window, COLORS[a.id], s.warnAt)
+    // An expired login renews itself the next time the agent runs, so it is not shown as an error.
+    const expired = /updates the next time \w+ runs/.test(q?.error ?? '')
     return el('div', { class: 'quota card' },
       el('div', { class: 'top' }, el('div', { class: 'name' }, nameOf(a), el('span', { class: 'muted' }, q?.plan ?? '')),
         el('span', { class: 'muted' }, '今日 ' + fmtTokens(a.today.total) + ' Token')),
       q && (q.session || q.weekly) ? [row('5 小时', q.session), row('每周', q.weekly)]
+        : expired ? el('div', { class: 'note' }, `登录凭证已过期，用一次 ${NAMES[a.id]} 后自动更新`)
         : el('div', { class: 'note' + (q?.error ? ' err' : '') }, q?.error ?? '暂无额度数据'))
   })
   return el('div', {}, el('h2', {}, '订阅额度'), el('div', { class: 'quotas' }, cards))

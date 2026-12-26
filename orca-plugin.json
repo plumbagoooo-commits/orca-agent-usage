@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-usage",
   "name": "Agent Usage",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "icon": "images/icon.png",
   "cover": {
     "path": "images/cover.webp",
