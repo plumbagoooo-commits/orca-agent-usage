@@ -164,6 +164,20 @@ function ago(ms: number): string {
   return `${Math.floor(s / 3600)} 小时前`
 }
 
+/** Orca's plan id as a label, e.g. max_5x -> Max 5x. */
+function planLabel(plan: string | null | undefined): string {
+  return plan ? (plan[0].toUpperCase() + plan.slice(1)).replaceAll('_', ' ') : ''
+}
+
+/** When Orca read the quotas (the older one if they differ). An expired login shows its own time in its card. */
+function quotaReadAt(s: Snapshot): string {
+  const times = [s.quotas.claude, s.quotas.codex].flatMap((q) => (q?.readAt && !q.expired ? [q.readAt] : []))
+  if (!times.length) return ''
+  const at = new Date(Math.min(...times))
+  const day = at.toDateString() === new Date().toDateString() ? {} : { month: 'numeric', day: 'numeric' } as const
+  return at.toLocaleString('zh-CN', { ...day, hour: '2-digit', minute: '2-digit' }) + ' 读取'
+}
+
 function nameOf(a: AgentUsage): any {
   return el('span', { class: 'name' }, el('i', { class: 'dot', style: 'background:' + COLORS[a.id] }), NAMES[a.id])
 }
@@ -197,14 +211,17 @@ function quotas(s: Snapshot): any {
     const expired = q?.expired
     const readAt = q?.readAt ? new Date(q.readAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '上次'
     return el('div', { class: 'quota card' },
-      el('div', { class: 'top' }, el('div', { class: 'name' }, nameOf(a), el('span', { class: 'muted' }, q?.plan ?? '')),
+      el('div', { class: 'top' }, el('div', { class: 'name' }, nameOf(a), el('span', { class: 'muted' }, planLabel(q?.plan))),
         el('span', { class: 'muted' }, '今日 ' + fmtTokens(a.today.total) + ' Token')),
       q && (q.session || q.weekly) ? [row('5 小时', q.session), row('每周', q.weekly),
           expired ? el('div', { class: 'note' }, `${readAt} 的额度，用一次 ${NAMES[a.id]} 后更新`) : null]
         : expired ? el('div', { class: 'note' }, `登录凭证已过期，用一次 ${NAMES[a.id]} 后自动更新`)
         : el('div', { class: 'note' + (q?.error ? ' err' : '') }, q?.error ?? '暂无额度数据'))
   })
-  return el('div', {}, el('h2', {}, '订阅额度'), el('div', { class: 'quotas' }, cards))
+  return el('div', {},
+    el('div', { class: 'section' }, el('h2', {}, '订阅额度'),
+      el('span', { class: 'muted', title: 'Orca 读取额度的时间，点刷新不会让 Orca 重新读取' }, quotaReadAt(s))),
+    el('div', { class: 'quotas' }, cards))
 }
 
 function breakdown(a: AgentUsage): any {
