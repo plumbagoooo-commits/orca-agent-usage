@@ -338,7 +338,9 @@ export function readOrcaQuotas(): Promise<Partial<Record<AgentId, AgentQuota>>> 
             session: orcaWindow(r.session),
             weekly: orcaWindow(r.weekly),
             plan: r.planType ?? null,
-            error: r.status === 'ok' ? null : (r.error ?? r.status ?? null)
+            error: r.status === 'ok' ? null : (r.error ?? r.status ?? null),
+            expired: r.status !== 'ok' && /updates the next time \w+ runs/.test(r.error ?? ''),
+            readAt: typeof r.updatedAt === 'number' ? r.updatedAt : null
           }
         }
         resolve(out)

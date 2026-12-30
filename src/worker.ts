@@ -14,7 +14,7 @@ import {
   readOrcaQuotas,
   type Row
 } from './collect'
-import type { AgentId, AgentQuota, AgentUsage, LiveAgent, PetSheet, Snapshot } from './protocol'
+import type { AgentId, AgentQuota, AgentUsage, LiveAgent, PetSheet, QuotaWindow, Snapshot } from './protocol'
 
 /** Built-in characters ship with the plugin. */
 const PET_DEFAULTS: Record<AgentId, string> = {
@@ -65,8 +65,13 @@ const LABELS: Record<AgentId, string> = {
 
 const SUBSCRIPTION = new Set<AgentId>(['claude', 'codex'])
 
+type Quotas = Partial<Record<AgentId, AgentQuota>>
+
+/** Storage key for each agent's last good quota, kept across restarts. */
+const LAST_QUOTAS = 'lastQuotas'
+
 let snapshot: Snapshot | null = null
-let quotas: Partial<Record<AgentId, AgentQuota>> = {}
+let quotas: Quotas = {}
 let quotasAt = 0
 let running: Promise<Snapshot> | null = null
 
@@ -176,6 +181,22 @@ async function num(orca: OrcaWorkerApi, key: string): Promise<number> {
   }
 }
 
+/** Merges what Orca just read into the shown quotas; an expired login shows its last good one. */
+export function mergeQuotas(shown: Quotas, read: Quotas, saved: Quotas, now = Date.now()): Quotas {
+  // A window that has reset since it was read starts again from zero.
+  const current = (w: QuotaWindow | null) => (w?.resetsAt && w.resetsAt <= now ? { ...w, usedPercent: 0 } : w)
+  const next = { ...shown }
+  for (const id of Object.keys(read) as AgentId[]) {
+    const r = read[id]!
+    const last = saved[id]
+    if (!r.error) next[id] = r
+    else if (r.expired && last) {
+      next[id] = { ...last, session: current(last.session), weekly: current(last.weekly), expired: true }
+    } else if (!shown[id] || shown[id]!.error) next[id] = r
+  }
+  return next
+}
+
 async function collect(orca: OrcaWorkerApi, forceQuota: boolean): Promise<Snapshot> {
   const start = new Date()
   start.setDate(start.getDate() - DAYS + 1)
@@ -191,18 +212,13 @@ async function collect(orca: OrcaWorkerApi, forceQuota: boolean): Promise<Snapsh
     const q = await readOrcaQuotas()
     // Right after Orca starts its limits are not fetched yet. Keep the last good
     // values for a failed agent and retry on the next cycle instead of caching the failure.
-    const next: Partial<Record<AgentId, AgentQuota>> = { ...quotas }
-    let allOk = Object.keys(q).length > 0
-    for (const id of Object.keys(q) as AgentId[]) {
-      const r = q[id]!
-      if (!r.error) next[id] = r
-      else {
-        allOk = false
-        if (!quotas[id] || quotas[id]!.error) next[id] = r
-      }
+    const saved = ((await orca.storage.get(LAST_QUOTAS).catch(() => null)) ?? {}) as Quotas
+    quotas = mergeQuotas(quotas, q, saved)
+    const good = Object.entries(q).filter(([, r]) => !r.error)
+    if (good.length) {
+      await orca.storage.set(LAST_QUOTAS, { ...saved, ...Object.fromEntries(good) } as any).catch(() => {})
+      if (good.length === Object.keys(q).length) quotasAt = Date.now()
     }
-    quotas = next
-    if (allOk) quotasAt = Date.now()
   }
   // Codex writes its own limits into each session; use them when Orca has none.
   const cl = latestCodexLimits()

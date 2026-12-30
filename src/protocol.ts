@@ -14,6 +14,10 @@ export interface AgentQuota {
   weekly: QuotaWindow | null
   plan?: string | null
   error?: string | null
+  /** The login expired; any windows are the last ones read before that. */
+  expired?: boolean
+  /** When Orca read the windows. */
+  readAt?: number | null
 }
 
 export interface DayUsage {
